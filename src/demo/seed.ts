@@ -124,9 +124,9 @@ export function demoProjects(today: string): Pick<DemoSeed, "projects" | "projec
   const base = "2026-10";
   return {
     projects: [
-      { profile_id: "camille", id: "demo-projet-montre", fields: { label: "Montre", amount: 5_000, month: monthsAfter(cur, 24), shared: false, keeps_value: false } },
-      { profile_id: "camille", id: "demo-projet-voyage", fields: { label: "Voyage", amount: 3_000, month: null, shared: false, keeps_value: false } },
-      { profile_id: "camille", id: "demo-projet-cuisine", fields: { label: "Cuisine", amount: 12_000, month: monthsAfter(cur, 18), shared: true, keeps_value: true } },
+      { profile_id: "camille", id: "demo-projet-montre", fields: { label: "Montre", amount: 5_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: monthsAfter(cur, 24), shared: false, keeps_value: false } },
+      { profile_id: "camille", id: "demo-projet-voyage", fields: { label: "Voyage", amount: 3_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: false } },
+      { profile_id: "camille", id: "demo-projet-cuisine", fields: { label: "Cuisine", amount: 12_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: monthsAfter(cur, 18), shared: true, keeps_value: true } },
     ],
     project_parts: [
       { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-montre", account_id: "livret-a", base_amount: 1_000, base_month: base, monthly: 150 },

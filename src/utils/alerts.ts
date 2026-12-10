@@ -530,7 +530,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     for (const l of opts.projects.projects.filter((x) => x.due)) {
       out.push({
         id: `project-due:${l.key}`, tone: "info", icon: "check", title: [`${l.project.label} : c'est fait ?`],
-        body: [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
+        body: l.project.amount === null ? [{ money: l.saved }] : [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
         ...seen("project-due", l.key),
       });
     }

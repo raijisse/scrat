@@ -1,7 +1,7 @@
 import type {
   AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, InterestItem, LoanFields, LoanTarget, Op,
   PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen, ProjectFields, SubscriptionFields,
-  FinishProjectRequest, ProjectPartFields, PriceAlert,
+  FinishProjectRequest, ProjectPartFields, ProjectPin, PriceAlert,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -191,6 +191,7 @@ export interface CommandMap {
   update_project: { profileId?: string; projectId: string; project: ProjectFields };
   delete_project: { profileId?: string; projectId: string };
   set_project_reserve: { profileId?: string; amount: number };
+  set_pinned_project: { profileId?: string; pin: ProjectPin | null };
   set_project_parts: { profileId?: string; projectProfileId: string; projectId: string; parts: ProjectPartFields[] };
   finish_project: { profileId?: string; projectId: string; request: FinishProjectRequest };
   follow_stock: { profileId?: string; ticker: string; label: string };
@@ -292,6 +293,7 @@ export const WEB_COMMANDS = [
   "update_project",
   "delete_project",
   "set_project_reserve",
+  "set_pinned_project",
   "set_project_parts",
   "finish_project",
   "follow_stock",

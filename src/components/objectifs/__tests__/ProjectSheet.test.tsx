@@ -58,7 +58,7 @@ describe("ProjectSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
     expect(invokeMock.mock.calls[0]).toEqual([
-      "add_project", { profileId: "camille", project: { label: "Montre", amount: 5000, month: "2028-12", shared: false, keeps_value: true } },
+      "add_project", { profileId: "camille", project: { label: "Montre", amount: 5000, kind: "other", notary_rate: null, loan: null, sale: null, month: "2028-12", shared: false, keeps_value: true } },
     ]);
     expect(invokeMock.mock.calls[1]).toEqual([
       "set_project_parts",
@@ -92,7 +92,7 @@ describe("ProjectSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
     expect(invokeMock.mock.calls[0]).toEqual([
-      "update_project", { profileId: "sam", projectId: "cuisine", project: { label: "Cuisine", amount: 12000, month: "2028-06", shared: true, keeps_value: true } },
+      "update_project", { profileId: "sam", projectId: "cuisine", project: { label: "Cuisine", amount: 12000, kind: "other", notary_rate: null, loan: null, sale: null, month: "2028-06", shared: true, keeps_value: true } },
     ]);
     expect(invokeMock.mock.calls[1][1]).toMatchObject({ profileId: "camille", projectProfileId: "sam", projectId: "cuisine" });
   });

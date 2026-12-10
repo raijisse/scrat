@@ -1,4 +1,4 @@
-import type { Account, AccountProjection, Entry, Project, ProjectPart } from "../types";
+import type { Account, AccountProjection, Entry, Project, ProjectKind, ProjectPart } from "../types";
 import { currentBalanceOf, lastReadingDate } from "./accountRows";
 import { round2 } from "./operations";
 
@@ -172,7 +172,12 @@ export function ceil10(x: number): number {
   return Math.ceil(Math.round(x * 100) / 1000 - 1e-9) * 10;
 }
 
-function addMonths(ym: string, n: number): string {
+/** Type d'un projet ; absent (projets d'avant le format 12) = « other ». */
+export function kindOf(p: Pick<Project, "kind">): ProjectKind {
+  return p.kind ?? "other";
+}
+
+export function ymAdd(ym: string, n: number): string {
   const i = +ym.slice(0, 4) * 12 + (+ym.slice(5, 7) - 1) + n;
   return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
 }
@@ -224,7 +229,8 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
     const mine = counted
       .filter((c) => c.key === a.key)
       .sort((x, y) => Number(x.person !== a.person) - Number(y.person !== a.person) || x.person - y.person);
-    let room = a.project.amount;
+    // Sans prix, pas de plafond.
+    let room = a.project.amount ?? Infinity;
     for (const c of mine) {
       c.planned = Math.max(0, Math.min(c.planned, room));
       room -= c.planned;
@@ -250,18 +256,18 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
       const accounts = Object.values(splits[pid].accounts);
       byPerson[pid] = round2(accounts.reduce((t, s) => t + (s.parts[key] ?? 0), 0));
     }
-    const saved = round2(Math.min(project.amount, Object.values(byPerson).reduce((t, x) => t + x, 0)));
+    const saved = round2(Math.min(project.amount ?? Infinity, Object.values(byPerson).reduce((t, x) => t + x, 0)));
     const monthly = round2(mine.reduce((t, c) => t + c.monthly, 0));
     // La mise de côté des mois pas encore saisis compte pour le rythme (pas
     // de faux retard entre deux saisies), pas pour l'argent mis de côté.
     const pending = mine.reduce((t, c) => t + c.monthly * monthsBetween(c.pendingFrom, cur), 0);
-    const missing = project.amount - Math.min(project.amount, saved + pending);
+    const missing = project.amount === null ? 0 : project.amount - Math.min(project.amount, saved + pending);
     const month = project.month;
     const left = month ? monthsBetween(cur, month) : 0;
     const needed = month && missing > 0 && left > 0 ? ceil10(missing / left) : null;
-    const arrival = missing <= 0 ? cur : monthly > 0 ? addMonths(cur, Math.ceil(missing / monthly - 1e-9)) : null;
+    const arrival = missing <= 0 ? cur : monthly > 0 ? ymAdd(cur, Math.ceil(missing / monthly - 1e-9)) : null;
     const late = month != null && missing > 0 && (arrival == null || arrival > month);
-    const due = month != null ? month <= cur : saved >= project.amount;
+    const due = month != null ? month <= cur : project.amount !== null && saved >= project.amount;
     return { key, profileId, project, saved, byPerson, monthly, needed, arrival, late, due };
   });
 

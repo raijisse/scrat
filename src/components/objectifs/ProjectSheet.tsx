@@ -51,7 +51,7 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
   const own = owner === selfId;
 
   const [label, setLabel] = useState(line?.project.label ?? "");
-  const [amount, setAmount] = useState(line ? text(line.project.amount) : "");
+  const [amount, setAmount] = useState(line ? text(line.project.amount ?? 0) : "");
   const [month, setMonth] = useState(line?.project.month ?? "");
   const [shared, setShared] = useState(line?.project.shared ?? false);
   const [rows, setRows] = useState<Row[]>(() => {
@@ -123,7 +123,7 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
     if (invalid) return;
     setBusy(true);
     setError(null);
-    const fields: ProjectFields = { label: label.trim(), amount: x, month: month || null, shared, keeps_value: line?.project.keeps_value ?? true };
+    const fields: ProjectFields = { label: label.trim(), amount: x, kind: "other", notary_rate: null, loan: null, sale: null, month: month || null, shared, keeps_value: line?.project.keeps_value ?? true };
     try {
       const existing = line?.project.id ?? createdId;
       const saved: Project = existing

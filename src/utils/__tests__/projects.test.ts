@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allocate, ceil10, inReserve, monthsBetween, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
+import { allocate, ceil10, inReserve, kindOf, ymAdd, monthsBetween, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
 import type { Account, Entry, Project, ProjectPart } from "../../types";
 
 const la = { id: "la", envelope_type: "livret_a" } as const;
@@ -225,5 +225,16 @@ describe("projectsView", () => {
     expect(ymLabel("2028-12")).toBe("déc. 2028");
     expect(ymLabel("2027-06")).toBe("juin 2027");
     expect([ceil10(160), ceil10(160.01), ceil10(166.67)]).toEqual([160, 170, 170]);
+  });
+});
+
+describe("kindOf et ymAdd", () => {
+  it("un projet sans type est « other »", () => {
+    expect(kindOf({})).toBe("other");
+    expect(kindOf({ kind: "property" })).toBe("property");
+  });
+  it("ymAdd avance de n mois en passant l'année", () => {
+    expect(ymAdd("2026-12", 30)).toBe("2029-06");
+    expect(ymAdd("2026-12", 1)).toBe("2027-01");
   });
 });

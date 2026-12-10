@@ -103,12 +103,13 @@ function projectFrom(fields: ProjectFields, id: string): Project {
   const label = fields.label.trim();
   if (!label) throw invalid("Nom du projet manquant");
   if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
+  if (fields.amount === null) throw invalid("Le montant est obligatoire");
   const amount = round2(fields.amount);
   if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
   const month = fields.month ?? null;
   if (month !== null && !MONTH.test(month)) throw invalid("Mois du projet : AAAA-MM");
   return {
-    id, label, amount, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
+    id, label, amount, kind: "other", notary_rate: null, loan: null, sale: null, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
     status: "active", done_at: null, modified_at: new Date().toISOString(),
   };
 }
@@ -2057,6 +2058,20 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!Number.isFinite(amount) || value < 0) throw invalid("La réserve doit être positive ou nulle");
       profileData(profileId || current).project_reserve = value;
       return value;
+    },
+    set_pinned_project: ({ profileId, pin }) => {
+      const pid = profileId || current;
+      const d = profileData(pid);
+      if (pin === null) {
+        d.pinned_project = null;
+        return null;
+      }
+      const owner = pin.project_profile_id ?? pid;
+      const project = (data[owner]?.projects ?? []).find((p) => p.id === pin.project_id);
+      if (!project) throw projectNotFound(pin.project_id);
+      if (owner !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      d.pinned_project = { project_profile_id: owner === pid ? null : owner, project_id: pin.project_id };
+      return clone(d.pinned_project);
     },
     // --- abonnements de consommation (subscription_ops.rs)
     add_subscription: ({ profileId, subscription }) => {

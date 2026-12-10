@@ -67,7 +67,7 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
   currency?: string;
 }) {
   const { project } = l;
-  const pct = project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
+  const pct = project.amount !== null && project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
   return (
     <li className="projects-row">
       <div className="projects-row-top">
@@ -80,9 +80,11 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
         )}
         <span className="projects-row-fig">
           <Money value={l.saved} currency={currency} bare />
-          <span className="projects-row-of">
-            {" "}/ <Money value={project.amount} currency={currency} />
-          </span>
+          {project.amount !== null && (
+            <span className="projects-row-of">
+              {" "}/ <Money value={project.amount} currency={currency} />
+            </span>
+          )}
         </span>
       </div>
       <Gauge value={pct} size={8} label={project.label} />

@@ -458,10 +458,10 @@ describe("démo : couverture des commandes", () => {
     const hh = d.households[0];
     const [existing]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 5 }] });
     const car: Project = await invoke("add_project", {
-      project: { label: "Voiture", amount: 15_000, month: "2027-09", shared: false, keeps_value: false },
+      project: { label: "Voiture", amount: 15_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2027-09", shared: false, keeps_value: false },
     });
     const trip: Project = await invoke("add_project", {
-      project: { label: "Voyage", amount: 3_000, month: null, shared: false, keeps_value: true },
+      project: { label: "Voyage", amount: 3_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: true },
     });
     const box: Subscription = await invoke("add_subscription", {
       subscription: { label: "Box", amount: 39.99, every_months: 1, debit_date: TODAY, shared: true },
@@ -541,10 +541,11 @@ describe("démo : couverture des commandes", () => {
         subscription: { label: "Box fibre", amount: 41.99, every_months: 1, debit_date: TODAY, shared: true },
       },
       delete_subscription: { subscriptionId: box.id },
-      add_project: { project: { label: "Mariage", amount: 30_000, month: "2028-09", shared: true, keeps_value: false } },
-      update_project: { projectId: car.id, project: { label: "Voiture", amount: 18_000, month: "2027-10", shared: false, keeps_value: false } },
+      add_project: { project: { label: "Mariage", amount: 30_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2028-09", shared: true, keeps_value: false } },
+      update_project: { projectId: car.id, project: { label: "Voiture", amount: 18_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2027-10", shared: false, keeps_value: false } },
       delete_project: { projectId: car.id },
       set_project_reserve: { amount: 5_000 },
+      set_pinned_project: { pin: { project_profile_id: null, project_id: trip.id } },
       set_project_parts: {
         projectProfileId: "camille", projectId: trip.id,
         parts: [{ account_id: "livret-a", base_amount: 100, base_month: "2026-11", monthly: 0 }],
@@ -1016,7 +1017,7 @@ describe("démo : abonnements", () => {
 // garde les commandes du serveur.
 describe("démo : projets", () => {
   const PROJECTS = [
-    { profile_id: "camille", id: "p-apport", fields: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: true, keeps_value: true } },
+    { profile_id: "camille", id: "p-apport", fields: { label: "Apport maison", amount: 100_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2028-03", shared: true, keeps_value: true } },
   ];
   const withProjects = () =>
     createDemoInvoke({ ...seed(), projects: PROJECTS, reserves: { camille: 5_000, sam: 5_000 } }, { today: () => TODAY });
@@ -1049,13 +1050,24 @@ describe("démo : projets", () => {
     expect(sam.project_reserve).toBe(2_500);
   });
 
+  it("set_pinned_project : l'épingle revient dans get_all_data, son propre projet sans profil", async () => {
+    const invoke = withProjects();
+    const mine: Project = await invoke("add_project", { profileId: "sam", project: { label: "Vélo", amount: 1_000, kind: "other", notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: true } });
+    expect(await invoke("set_pinned_project", { profileId: "sam", pin: { project_profile_id: "sam", project_id: mine.id } })).toEqual({ project_profile_id: null, project_id: mine.id });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.pinned_project).toEqual({ project_profile_id: null, project_id: mine.id });
+    await expect(invoke("set_pinned_project", { profileId: "sam", pin: { project_profile_id: null, project_id: "nope" } })).rejects.toMatchObject({ status: 404 });
+    expect(await invoke("set_pinned_project", { profileId: "sam", pin: null })).toBeNull();
+    expect(((await invoke("get_all_data", { profileId: "sam" })) as DashboardData).pinned_project ?? null).toBeNull();
+  });
+
   it("un projet sans date est conservé par défaut et garde son état une fois terminé", async () => {
     const invoke = withProjects();
-    const trip: Project = await invoke("add_project", { profileId: "sam", project: { label: "Voyage", amount: 3_000, month: null, shared: false } as never });
+    const trip: Project = await invoke("add_project", { profileId: "sam", project: { label: "Voyage", amount: 3_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false } as never });
     expect([trip.month, trip.keeps_value, trip.status, trip.done_at]).toEqual([null, true, "active", null]);
     await invoke("finish_project", { profileId: "sam", projectId: trip.id, request: { spent: false, date: TODAY, withdrawals: [] } });
     const edited: Project = await invoke("update_project", {
-      profileId: "sam", projectId: trip.id, project: { label: "Voyage Japon", amount: 3_500, month: "2027-04", shared: false, keeps_value: true },
+      profileId: "sam", projectId: trip.id, project: { label: "Voyage Japon", amount: 3_500, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2027-04", shared: false, keeps_value: true },
     });
     expect([edited.status, edited.done_at]).toEqual(["done", TODAY]);
   });
@@ -1071,7 +1083,7 @@ describe("démo : projets", () => {
     expect(samData.project_parts).toHaveLength(1);
 
     const solo: Project = await invoke("add_project", {
-      profileId: "camille", project: { label: "Montre", amount: 5_000, month: "2027-01", shared: false, keeps_value: true },
+      profileId: "camille", project: { label: "Montre", amount: 5_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2027-01", shared: false, keeps_value: true },
     });
     const refused = [
       [{ profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("pea")] }, 404],
@@ -1107,7 +1119,7 @@ describe("démo : projets", () => {
     await invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
     await invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
     await invoke("update_project", {
-      profileId: "camille", projectId: "p-apport", project: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: false, keeps_value: true },
+      profileId: "camille", projectId: "p-apport", project: { label: "Apport maison", amount: 100_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2028-03", shared: false, keeps_value: true },
     });
     const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
     expect(sam.project_parts ?? []).toEqual([]);
