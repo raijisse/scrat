@@ -132,6 +132,5 @@ export function useProjectionMembers() {
 
   const setApports = useCallback((id: string, v: number | undefined) => setApportsState((a) => ({ ...a, [id]: v })), []);
 
-  // memberData et selfId : lus par les lignes d'objectif de la page (retirées plus tard).
-  return { members: projectionMembers, ready, paceItems, onRate, apports, setApports, refresh, memberData, selfId };
+  return { members: projectionMembers, ready, paceItems, onRate, apports, setApports, refresh };
 }

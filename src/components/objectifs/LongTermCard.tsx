@@ -60,8 +60,10 @@ interface Props {
   /** Mois repérés du rythme (P3) et leur règle. */
   paceItems?: PaceRuleItem[];
   onPaceChange?: () => void;
-  /** L'objectif en tête (profil) ou les objectifs (foyer). */
-  head: ReactNode;
+  /** L'en-tête de la carte (titre ; l'objectif en tête, le cas échéant). */
+  head?: ReactNode;
+  /** Ancre de la carte dans la page. */
+  id?: string;
   /** La phrase de l'objectif, en tête de la feuille des hypothèses (téléphone). */
   preview?: ReactNode;
   /** La cible tracée sur la courbe, et le mois où la projection l'atteint (null : hors d'atteinte). */
@@ -90,7 +92,7 @@ function sourceOf(members: ProjectionMember[]): ContributionSource {
  * ou ses versements au rendement supposé. Le foyer est la somme de chacun.
  */
 export function LongTermCard({
-  data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {}, head, preview, target, apports, onApports, now,
+  data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {}, head, id, preview, target, apports, onApports, now,
 }: Props) {
   const phone = useIsPhone();
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
@@ -185,7 +187,7 @@ export function LongTermCard({
   );
 
   return (
-    <Card className="lt-card" data-tour="objectif-lt">
+    <Card className="lt-card" id={id}>
       {head}
       <div className="lt-body">
         <div className="lt-chart">

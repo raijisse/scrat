@@ -70,15 +70,13 @@ describe("ObjectifsPage", () => {
   });
 
 
-  it("deux blocs : le long terme (objectif et projection), puis l'année et ses comptes", () => {
+  it("la carte de l'année et les projets ; plus de projection ni d'objectif long terme", () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Objectifs" })).toBeInTheDocument();
-    const longTerm = screen.getByRole("heading", { name: "Objectif long terme" }).closest("section")!;
-    expect(within(longTerm).getByRole("tablist", { name: "Horizon de projection" })).toBeInTheDocument();
-    expect(within(longTerm).getByRole("heading", { name: "Hypothèses" })).toBeInTheDocument();
-    expect(longTerm).toHaveAttribute("data-tour", "objectif-lt");
+    expect(screen.queryByRole("heading", { name: "Objectif long terme" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Horizon de projection" })).toBeNull();
     expect(screen.getByRole("heading", { name: `Objectif ${new Date().getFullYear()}` })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Projection du patrimoine" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Projets" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: `Objectifs ${new Date().getFullYear()} par compte` })).toHaveTextContent("PEA");
   });
 
@@ -88,42 +86,5 @@ describe("ObjectifsPage", () => {
     expect(card).toHaveTextContent(/Solde visé fin/);
     expect(card).toHaveTextContent(/Reste/);
     expect(screen.queryByText(/à épargner/i)).toBeNull();
-  });
-
-  it("projection : sans plan actif, le rythme moyen ; avec, les versements programmés à la place", () => {
-    const pace = { account_id: "pea", current_balance: 18000, target: 23000, monthly_avg_contribution: 200, monthly_avg_gain: 0, estimated_target_date: null, on_track: false };
-    mockData = { ...baseData, projection: { ...baseData.projection, per_account: [pace] as never[] } };
-    const { unmount } = renderPage();
-    const card = () => screen.getByRole("heading", { name: "Objectif long terme" }).closest("section")!;
-    // À l'ordinateur, les hypothèses sont ouvertes en colonne à droite de la courbe.
-    expect(card()).toHaveTextContent("Apports : rythme moyen");
-    const monthly = (re: RegExp) => Number(re.exec((card().textContent ?? "").replace(/[\s\u202f\u00a0]/g, ""))![1].replace("−", "-"));
-    const trend = monthly(/12derniersmois\(([+\-−]?\d+)€\/mois/);
-    unmount();
-
-    const plan = {
-      id: "p1", account_id: "pea", kind: "buy", amount: 700, day_of_month: 5, start_date: "2026-01-05", paused: false,
-      position_id: "cw8", fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "2026-01-01T00:00:00Z",
-    };
-    mockData = { ...mockData, plans: [plan], allPositions: [{ id: "cw8" }] } as typeof mockData;
-    renderPage();
-    expect(card()).toHaveTextContent("Apports : programmés");
-    // La pente des 12 derniers mois, avec les 700 € du plan à la place des 200 € moyens du PEA.
-    expect(monthly(/à([+\-−]?\d+)€\/mois\./)).toBe(trend + 500);
-  });
-
-  it("foyer : un objectif long terme par personne, la somme, et l'édition passe par le profil", async () => {
-    foyer = true;
-    invokeMock.mockImplementation(async (_cmd: string, args: { profileId: string }) => ({
-      ultimate_target: { amount: args.profileId === "camille" ? 250000 : 200000, target_date: null },
-      net_worth: { total: 100000, total_savings: 100000, total_equity: 0 },
-      projection: null, properties: [], property_updates: [],
-    }));
-    renderPage();
-    expect(await screen.findByLabelText("Objectif de Camille")).toBeInTheDocument();
-    expect(screen.getByLabelText("Objectif de Sam")).toBeInTheDocument();
-    expect(await screen.findByText(/Ensemble/)).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
-    expect(screen.getByRole("button", { name: "Modifier celui de Sam" })).toBeInTheDocument();
   });
 });

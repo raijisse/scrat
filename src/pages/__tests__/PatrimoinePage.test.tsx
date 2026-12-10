@@ -62,7 +62,17 @@ function renderAt(path: string, s: ScopeValue = foyer()) {
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const loc = () => screen.getByTestId("loc").textContent;
 
-beforeEach(() => { app = appFrom(foyerData); phone = false; });
+beforeEach(() => {
+  app = appFrom(foyerData);
+  phone = false;
+  vi.mocked(invoke).mockReset();
+  // Par défaut, les données de chacun n'arrivent jamais (la projection du foyer attend).
+  vi.mocked(invoke).mockImplementation((() => new Promise(() => {})) as never);
+});
+/** Les données de chacun (profil de la projection du foyer) arrivent. */
+const withMemberData = () =>
+  vi.mocked(invoke).mockImplementation((async (cmd: string, args?: { profileId?: string }) =>
+    cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : undefined) as never);
 
 describe("Patrimoine — vue foyer", () => {
   it("en-tête, patrimoine et net de sortie", () => {
@@ -76,7 +86,7 @@ describe("Patrimoine — vue foyer", () => {
 
   it("groupes par montant décroissant, en tableau dense", () => {
     renderAt("/patrimoine");
-    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).filter((t) => t !== "Projection");
     expect(titles).toEqual(["Immobilier", "Épargne réglementée", "Bourse", "Assurance-vie", "Retraite & épargne salariale", "Crypto", "Revenus"]);
     const bourse = screen.getByRole("table", { name: "Bourse" });
     expect(within(bourse).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(
@@ -102,7 +112,7 @@ describe("Patrimoine — vue foyer", () => {
 
   it("filtre de groupe (?groupe=) avec puce de retrait", () => {
     renderAt("/patrimoine?groupe=bourse");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bourse", "Revenus"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).filter((t) => t !== "Projection")).toEqual(["Bourse", "Revenus"]);
     fireEvent.click(screen.getByRole("button", { name: "Retirer le filtre Bourse" }));
     expect(loc()).toBe("/patrimoine");
   });
@@ -189,5 +199,46 @@ describe("Patrimoine — vue profil", () => {
     expect(screen.queryByRole("button", { name: "Tous" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     expect(within(screen.getByRole("dialog", { name: "Nouveau compte" })).getByLabelText("Libellé")).toBeInTheDocument();
+  });
+});
+
+describe("Patrimoine : projection", () => {
+  const profile = (): ScopeValue => ({ ...foyer(), isFoyer: false, scope: { kind: "profile", id: "camille" }, members: [profiles[0]] });
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
+
+  it("une carte « Projection » avec la courbe, l'horizon et le réglage du rendement, sans cible", () => {
+    app = appFrom(camille);
+    renderAt("/patrimoine", profile());
+    const card = screen.getByRole("heading", { name: "Projection" }).closest("section")!;
+    expect(card).toHaveAttribute("id", "projection");
+    expect(within(card).getByRole("tablist", { name: "Horizon de projection" })).toBeInTheDocument();
+    expect(within(card).getByRole("switch", { name: "Rendement supposé" })).toBeInTheDocument();
+    expect(within(card).queryByText("Objectif")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Objectif long terme" })).toBeNull();
+  });
+
+  it("changer le rendement enregistre set_projection_interest", async () => {
+    app = appFrom(camille);
+    vi.mocked(invoke).mockResolvedValue(undefined as never);
+    renderAt("/patrimoine", profile());
+    fireEvent.click(screen.getByRole("switch", { name: "Rendement supposé" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_projection_interest", { enabled: expect.any(Boolean), rate: expect.any(Number) }));
+  });
+
+  it("en vue foyer, la projection partagée attend les données de chacun", async () => {
+    withMemberData();
+    renderAt("/patrimoine");
+    expect(screen.getByRole("heading", { name: "Projection" })).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "Rendement supposé de Sam" })).toBeInTheDocument();
+  });
+
+  it("#projection fait défiler jusqu'à la carte", async () => {
+    withMemberData();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderAt("/patrimoine#projection");
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById("projection"));
+    await screen.findByRole("switch", { name: "Rendement supposé de Sam" });
   });
 });
