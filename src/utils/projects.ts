@@ -293,7 +293,7 @@ export function projectsView(people: PersonData[], today: string, pinned: Readon
     const monthly = round2(mine.reduce((t, c) => t + c.monthly, 0));
     const month = project.month;
     const isPinned = pinned.has(key);
-    const due = month != null ? month <= cur : project.amount !== null && saved >= project.amount;
+    const due = kindOf(project) === "net_worth" ? false : month != null ? month <= cur : project.amount !== null && saved >= project.amount;
     // Second moteur : le plan du projet répond (date possible, écart à la date).
     if (isPinned || kindOf(project) !== "other") {
       return { key, profileId, project, saved, byPerson, monthly, needed: null, arrival: null, late: false, due, pinned: isPinned };

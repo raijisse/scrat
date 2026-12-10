@@ -5,7 +5,7 @@ import type { FinishProjectRequest } from "../../types";
 import { lastCash } from "../../utils/cash";
 import { todayLocalIso } from "../../utils/dates";
 import { operationError } from "../../utils/operations";
-import type { PersonData, PersonSplit, ProjectLine } from "../../utils/projects";
+import { kindOf, type PersonData, type PersonSplit, type ProjectLine } from "../../utils/projects";
 import { accountPath } from "../shell/routes";
 import { Button, Money, Sheet } from "../ui";
 import "../patrimoine/patrimoine.css";
@@ -51,6 +51,7 @@ export function FinishProjectSheet({ line, people, split, names, selfId, incompl
       return [{ profileId: p.profileId, accountId: a.id, label, amount, short: lastCash(a.id, p.entries, p.accounts) < amount - 0.005 }];
     }),
   );
+  const property = kindOf(line.project) === "property";
   const blocked = takes.some((t) => t.short);
 
   const finish = async (request: FinishProjectRequest) => {
@@ -84,8 +85,8 @@ export function FinishProjectSheet({ line, people, split, names, selfId, incompl
         <div className="pat-sheet-foot">
           {step === "ask" ? (
             <>
-              <Button variant="ghost" disabled={busy || (incomplete && line.project.shared)} onClick={() => setStep("spent")}>Dépensé</Button>
-              <Button variant="primary" disabled={busy} onClick={kept}>Conservé</Button>
+              <Button variant="ghost" disabled={busy || (incomplete && line.project.shared)} onClick={() => setStep("spent")}>{property ? "Acheté" : "Dépensé"}</Button>
+              <Button variant="primary" disabled={busy} onClick={property ? onClose : kept}>{property ? "Pas encore" : "Conservé"}</Button>
             </>
           ) : (
             <>

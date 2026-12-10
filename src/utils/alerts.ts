@@ -10,6 +10,7 @@ import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
 import type { ProjectsView } from "./projects";
+import type { ProjectPlan } from "./projectPlan";
 import type { PriceAlert } from "../types";
 import { alertHit } from "./market";
 
@@ -63,6 +64,8 @@ export interface InsightOptions {
   /** Projets du périmètre : ce qui manque à la réserve et aux parts, et les
    *  projets arrivés à leur date. */
   projects?: ProjectsView;
+  /** Plan de chaque projet du second moteur, par clé de ligne : « il manque » à la date. */
+  plans?: Record<string, ProjectPlan>;
   /** Marchés : les alertes de prix des personnes du périmètre et les cours du moment. */
   market?: {
     alerts: (PriceAlert & { profileId: string; label: string; currency?: string })[];
@@ -534,6 +537,18 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         ...seen("project-due", l.key),
       });
     }
+  }
+
+  // Projet épinglé ou Immobilier : le plan ne tient pas à sa date. Vu, il ne
+  // revient qu'une fois réglé puis revenu (le montant bouge chaque jour).
+  for (const l of opts.projects?.projects ?? []) {
+    const head = opts.plans?.[l.key]?.head;
+    if (!head || head.kind !== "gap" || !(head.value < 0)) continue;
+    out.push({
+      id: `project-gap:${l.key}`, tone: "warn", icon: "alert", title: [`${l.project.label} : il manque `, { money: -head.value }],
+      body: [], href: `/objectifs/projet/${l.profileId}/${l.project.id}`, rank: 15,
+      ...seen("project-gap", l.key),
+    });
   }
 
   // Marchés : un seuil atteint. Vu, il revient si le seuil change, ou une fois

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Account, CeilingStatus, Project } from "../../types";
 import { buildInsights, type Insight } from "../alerts";
 import type { ProjectLine, ProjectsView } from "../projects";
+import { projectPlan, type ProjectPlan } from "../projectPlan";
 import { richToText } from "../richText";
 
 const eur = (v: number) => `${Math.round(v).toLocaleString("fr-FR").replace(/\s/g, " ")} €`;
@@ -73,5 +74,41 @@ describe("« À surveiller » : projets", () => {
   it("without projects, nothing about projects", () => {
     const out = buildInsights(data([acc("livret-a", "Livret A", "livret_a")]), { today: TODAY, profileId: "camille" });
     expect(out.filter((i) => i.id.includes("project"))).toEqual([]);
+  });
+
+  it("a due project without a price shows no « / price »", () => {
+    const out = buildInsights(data([]), {
+      today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [line({ due: true, project: { ...project, amount: null } })]),
+    });
+    expect(out.find((i) => i.id === "project-due:camille:montre")!.body).toEqual([{ money: 5000 }]);
+  });
+
+  describe("project-gap", () => {
+    const flat = (v: number) => Array(1201).fill(v);
+    const planAt = (price: number | null, month: string | null = "2029-06"): ProjectPlan =>
+      projectPlan({
+        price, month, notaryRate: 0.075, loan: { rate: 0.04, months: 300, payment: 2000, principal: null },
+        savings: flat(200_000), resale: flat(50_000), today: "2026-12-10",
+      });
+    const gap = (p: ProjectPlan) => (p.head as { kind: "gap"; value: number }).value;
+    const run = (plans: Record<string, ProjectPlan>) =>
+      buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [line()]), plans })
+        .filter((i) => i.id.startsWith("project-gap:"));
+
+    it("says what is missing at the date, seen until resolved", () => {
+      const p = planAt(600_000);
+      const out = run({ "camille:montre": p });
+      expect(gap(p)).toBeLessThan(0);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ id: "project-gap:camille:montre", tone: "warn", icon: "alert", href: "/objectifs/projet/camille/montre", seenKey: "project-gap:camille:montre" });
+      expect(out[0].title).toEqual(["Montre : il manque ", { money: -gap(p) }]);
+      expect(Math.round(-gap(p) / 1000)).toBe(15);
+    });
+
+    it("says nothing when the plan fits, has no price, or has no plan", () => {
+      expect(run({ "camille:montre": planAt(575_000) })).toEqual([]);
+      expect(run({ "camille:montre": planAt(null) })).toEqual([]);
+      expect(run({})).toEqual([]);
+    });
   });
 });

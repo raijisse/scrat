@@ -154,6 +154,16 @@ describe("projectsView", () => {
     expect(["now", "later", "funded", "open"].map((id) => line(v, `sam:${id}`).due)).toEqual([true, false, true, false]);
   });
 
+  it("never asks « C'est fait ? » of a net-worth project, whatever its date", () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 3000 },
+      projects: [project("nw", 5000, "2026-01", { kind: "net_worth" }), project("house", 5000, "2026-01", { kind: "property" })],
+      parts: [],
+    })], TODAY);
+    expect(line(v, "sam:nw").due).toBe(false);
+    expect(line(v, "sam:house").due).toBe(true);
+  });
+
   it("sums a shared project over both people and keeps each contribution", () => {
     const v = projectsView([
       person("camille", { balances: { la: 5000 }, projects: [project("cuisine", 10000, "2028-06", { shared: true })], parts: [part("camille", "cuisine", "la", 1000)] }),

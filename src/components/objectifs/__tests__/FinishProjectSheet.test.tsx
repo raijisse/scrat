@@ -34,7 +34,7 @@ const cuisine: Project = {
 };
 const names = (id: string) => ({ camille: "Camille", sam: "Sam" })[id] ?? id;
 
-function setup(samPea: { value: number; cash: number } | null = null, incomplete = false) {
+function setup(samPea: { value: number; cash: number } | null = null, incomplete = false, proj: Project = cuisine) {
   const samAccounts = [{ a: account("livret-a", "Livret A", "livret_a"), value: 5000, cash: 5000 }];
   const samParts = [part("sam", "cuisine", "livret-a", 1000)];
   if (samPea) {
@@ -43,17 +43,18 @@ function setup(samPea: { value: number; cash: number } | null = null, incomplete
   }
   const people = [
     person("camille", [{ a: account("livret-a", "Livret A", "livret_a"), value: 3000, cash: 3000 }], [], [part("sam", "cuisine", "livret-a", 400)]),
-    person("sam", samAccounts, [cuisine], samParts),
+    person("sam", samAccounts, [proj], samParts),
   ];
   const view = projectsView(people, TODAY);
   const line = view.projects.find((l) => l.key === "sam:cuisine")!;
   const onDone = vi.fn();
+  const onClose = vi.fn();
   render(
     <MemoryRouter>
-      <FinishProjectSheet line={line} people={people} split={view.people} names={names} selfId="camille" incomplete={incomplete} onClose={vi.fn()} onDone={onDone} />
+      <FinishProjectSheet line={line} people={people} split={view.people} names={names} selfId="camille" incomplete={incomplete} onClose={onClose} onDone={onDone} />
     </MemoryRouter>,
   );
-  return { onDone };
+  return { onDone, onClose };
 }
 
 const text = () => (document.body.textContent ?? "").replace(/[\s  ]+/g, "");
@@ -103,5 +104,42 @@ describe("FinishProjectSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dépensé" }));
     expect(text()).toContain("Vendre");
     expect(screen.getByRole("button", { name: "Confirmer" })).toBeDisabled();
+  });
+
+  describe("property project", () => {
+    const house: Project = { ...cuisine, id: "cuisine", kind: "property" };
+
+    it("offers « Acheté » and « Pas encore », not « Dépensé » or « Conservé »", () => {
+      setup(null, false, house);
+      expect(screen.getByRole("button", { name: "Acheté" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Pas encore" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Dépensé" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Conservé" })).toBeNull();
+    });
+
+    it("« Acheté » sends only the parts' withdrawals, after « Confirmer »", async () => {
+      setup(null, false, house);
+      fireEvent.click(screen.getByRole("button", { name: "Acheté" }));
+      expect(invokeMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("finish_project", {
+        profileId: "sam", projectId: "cuisine",
+        request: {
+          spent: true, date: TODAY,
+          withdrawals: [
+            { profile_id: "camille", account_id: "livret-a", amount: 400 },
+            { profile_id: "sam", account_id: "livret-a", amount: 1000 },
+          ],
+        },
+      }));
+    });
+
+    it("« Pas encore » closes without writing", () => {
+      const { onClose, onDone } = setup(null, false, house);
+      fireEvent.click(screen.getByRole("button", { name: "Pas encore" }));
+      expect(onClose).toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+      expect(invokeMock).not.toHaveBeenCalled();
+    });
   });
 });
