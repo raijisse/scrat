@@ -1,5 +1,5 @@
 import type { WriteProfile } from "../../ScopeContext";
-import { fmtRate } from "../../utils/format";
+import { fmtLoanYears, fmtRate } from "../../utils/format";
 import type { ProjectPlan } from "../../utils/projectPlan";
 import { kindOf, ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
 import { Button, Card, CardHeader, Gauge, Money } from "../ui";
@@ -166,7 +166,7 @@ function EngineRow({ l, plan, onOpen, currency }: { l: ProjectLine; plan?: Proje
             <div>
               <dt>Crédit</dt>
               <dd>
-                <Money value={plan.payment} currency={currency} />/mois · {fmtRate(loan.rate)} · {Math.round(loan.months / 12)} ans
+                <Money value={plan.payment} currency={currency} />/mois · {fmtRate(loan.rate)} · {fmtLoanYears(loan.months)}
               </dd>
             </div>
           )}

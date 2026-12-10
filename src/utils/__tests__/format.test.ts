@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtPct, fmtRate, fmtNumber, fmtDate, fmtPrice, NNBSP } from "../format";
+import { fmtLoanYears, fmtPct, fmtRate, fmtNumber, fmtDate, fmtPrice, NNBSP } from "../format";
 
 // Le dashboard affichait quatre formats de pourcentage à la fois (« +6,1 % »,
 // « 56.6% », « 47.5 % », « 4.5 %/an ») et des dates ISO. Un seul formateur,
@@ -117,5 +117,15 @@ describe("fmtPrice", () => {
   it("arrondi à l'unité à partir de 1 000", () => {
     expect(fmtPrice(67007.79)).toBe(`67${NNBSP}008`);
     expect(fmtPrice(1000)).toBe(`1${NNBSP}000`);
+  });
+});
+
+describe("fmtLoanYears", () => {
+  it("whole years, halves and short loans without lying", () => {
+    expect(fmtLoanYears(300)).toBe("25 ans");
+    expect(fmtLoanYears(270)).toBe("22,5 ans");
+    expect(fmtLoanYears(12)).toBe("1 an");
+    expect(fmtLoanYears(6)).toBe("0,5 an");
+    expect(fmtLoanYears(125)).toBe("10,42 ans");
   });
 });

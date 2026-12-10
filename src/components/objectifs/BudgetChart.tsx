@@ -62,6 +62,14 @@ export function BudgetChart({ plan, months, today, target = null, currency, heig
     });
   }, [plan, months, today]);
   const refT = timeOf(plan.refMonth);
+  // Cible près du bas du graphique : l'étiquette passe au-dessus du trait, hors des repères de l'axe des mois.
+  const targetLow = useMemo(() => {
+    if (target === null) return false;
+    const vals = rows.flatMap((r) => (r.band ? [...r.band, r.budget] : [r.budget]));
+    const lo = Math.min(...vals, target);
+    const hi = Math.max(...vals, target);
+    return hi > lo && (target - lo) / (hi - lo) < 0.5;
+  }, [rows, target]);
   const hasBand = rows.some((r) => r.band && r.band[1] - r.band[0] >= 1);
   const fmtTick = (t: number) => new Date(t).toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
 
@@ -99,7 +107,7 @@ export function BudgetChart({ plan, months, today, target = null, currency, heig
               strokeWidth={1.4}
               strokeDasharray="1.5 3"
               label={hidden ? undefined : {
-                value: compactTick(target), position: "insideTopRight",
+                value: compactTick(target), position: targetLow ? "insideBottomRight" : "insideTopRight",
                 fill: "var(--violet)", fontSize: "var(--fs-s)", fontFamily: "var(--font-num)", fontWeight: "var(--fw-strong)",
               }}
             />

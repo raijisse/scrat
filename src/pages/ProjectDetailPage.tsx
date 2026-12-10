@@ -12,7 +12,7 @@ import { equityOf, saleCopies, usePlansOf } from "../components/objectifs/usePro
 import { useProjectsView } from "../components/objectifs/useProjectsView";
 import { Button, Card, CardHeader, Money, PageHeader } from "../components/ui";
 import { todayLocalIso } from "../utils/dates";
-import { fmtRate } from "../utils/format";
+import { fmtLoanYears, fmtRate } from "../utils/format";
 import type { ProjectPlan } from "../utils/projectPlan";
 import { kindOf, monthsBetween, projectKey, ymLabel, type PersonData, type ProjectLine } from "../utils/projects";
 import { currentOf, resaleCurve } from "../utils/propertyEquity";
@@ -104,7 +104,7 @@ export function ProjectDetailPage() {
             {loanLine && (
               <>
                 <Row label="Crédit">
-                  <Money value={plan.payment} currency={currency} />/mois · {fmtRate(loanLine.rate)} · {loanLine.months} mois
+                  <Money value={plan.payment} currency={currency} />/mois · {fmtRate(loanLine.rate)} · {fmtLoanYears(loanLine.months)}
                 </Row>
                 <Row label="Emprunt"><Money value={plan.principal} currency={currency} /></Row>
               </>

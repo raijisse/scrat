@@ -261,7 +261,7 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
         <Segmented label="Type" variant="ui" block value={kind} options={KINDS} onChange={setKind} />
         <label className="pat-field">
           <span>{isProperty ? "Prix" : "Montant"}</span>
-          <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} placeholder="0" />
+          <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} placeholder={isProperty ? undefined : "0"} />
         </label>
         <label className="pat-field">
           <span>Date</span>

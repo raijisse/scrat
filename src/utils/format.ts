@@ -96,3 +96,10 @@ export function fmtDate(input: string | Date, style: DateStyle = "court"): strin
 export function fmtPrice(value: number): string {
   return fmtNumber(value, { decimals: Math.abs(value) >= 1000 ? 0 : 2 });
 }
+
+/** Durée d'un crédit en années : « 25 ans », « 22,5 ans » (jamais arrondie à tort), « 1 an ». */
+export function fmtLoanYears(months: number): string {
+  const y = Math.round((months / 12) * 100) / 100;
+  const n = String(y).replace(".", ",");
+  return `${n} ${y <= 1 ? "an" : "ans"}`;
+}
