@@ -36,6 +36,16 @@ describe("pinnedFigure — le chiffre du projet épinglé dans le récap", () =>
     expect(pinnedFigure(montre, planOf(montre, grows(1_000)), TODAY)).toBe(7_000);
   });
 
+  it("prix sans date (Immobilier ou Autre épinglé) : le budget d'aujourd'hui, pas celui de la date possible", () => {
+    const sansDate = project("maison", { kind: "property", amount: 600_000 });
+    const plan = planOf(sansDate, grows(400_000), 0.075);
+    expect(plan.head).toMatchObject({ kind: "date" });
+    expect(plan.refMonth).not.toBe(TODAY.slice(0, 7));
+    expect(pinnedFigure(sansDate, plan, TODAY)).toBeCloseTo(400_000 / 1.075, 6);
+    const montreSansDate = project("montre", { amount: 5_000 });
+    expect(pinnedFigure(montreSansDate, planOf(montreSansDate, grows(1_000)), TODAY)).toBe(1_000);
+  });
+
   it("date passée : le mois en cours, jamais un indice négatif", () => {
     const old = project("vieux", { amount: 5_000, month: "2025-01" });
     expect(pinnedFigure(old, planOf(old, grows(2_000)), TODAY)).toBe(2_000);

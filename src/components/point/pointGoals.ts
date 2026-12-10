@@ -8,12 +8,13 @@ import type { GoalLine } from "./PointRecap";
 /**
  * Le chiffre du projet épinglé que le récap compare avant / après : un projet
  * Patrimoine, sa mesure d'aujourd'hui ; un projet Immobilier ou Autre avec un
- * prix, son budget au mois de référence. Sans prix : rien.
+ * prix, son budget à sa date, ou d'aujourd'hui sans date (au mois possible, il
+ * vaudrait toujours le prix). Sans prix : rien.
  */
 export function pinnedFigure(project: Project, plan: ProjectPlan, today: string): number | null {
   if (project.amount === null) return null;
-  if (kindOf(project) === "net_worth") return plan.budget(0);
-  return plan.budget(monthsBetween(today.slice(0, 7), plan.refMonth));
+  if (kindOf(project) === "net_worth" || project.month === null) return plan.budget(0);
+  return plan.budget(monthsBetween(today.slice(0, 7), project.month));
 }
 
 /** L'instantané « avant » du point : le chiffre du projet épinglé de chacun, par profil. */
