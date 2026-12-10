@@ -11,6 +11,7 @@ import { PatrimoinePage } from "./pages/PatrimoinePage";
 import { PropertyDetailPage } from "./pages/PropertyDetailPage";
 import { FiscalitePage } from "./pages/FiscalitePage";
 import { AbonnementsPage } from "./pages/AbonnementsPage";
+import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { MarchesPage } from "./pages/MarchesPage";
 import { StockPage } from "./pages/StockPage";
@@ -88,6 +89,7 @@ export function AppRoutes() {
         <Route path="/fiscalite" element={<FiscalitePage />} />
         <Route path="/abonnements" element={<AbonnementsPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />
+        <Route path="/objectifs/projet/:profileId/:projectId" element={<DataRoute><ProjectDetailPage /></DataRoute>} />
         <Route path="/marches" element={<MarchesPage />} />
         <Route path="/marches/:ticker" element={<StockPage />} />
         <Route path="/reglages" element={<SettingsPage />} />
