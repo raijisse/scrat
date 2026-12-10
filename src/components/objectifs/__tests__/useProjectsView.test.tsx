@@ -19,8 +19,8 @@ const data = (balance: number, projects: Project[], parts: ProjectPart[]): Dashb
   projects, project_parts: parts, project_reserve: 0,
 } as unknown as DashboardData);
 
-const camille = data(5_000, [project("voyage", false)], [part("sam", "cuisine", 400)]);
-const sam = data(5_000, [project("cuisine", true), project("velo", false)], [part("sam", "cuisine", 1_000)]);
+let camille: DashboardData;
+let sam: DashboardData;
 const households = [{ id: "f", label: "f", parts: 2, declarants: [
   { profile_id: "camille", taxable_income: 0 }, { profile_id: "sam", taxable_income: 0 },
 ] }] as unknown as Household[];
@@ -42,6 +42,8 @@ vi.mock("../../../ScopeContext", async (orig) => ({
 import { useProjectsView } from "../useProjectsView";
 
 beforeEach(() => {
+  camille = data(5_000, [project("voyage", false)], [part("sam", "cuisine", 400)]);
+  sam = data(5_000, [project("cuisine", true), project("velo", false)], [part("sam", "cuisine", 1_000)]);
   foyer = false;
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string, args: { profileId: string }) => {
@@ -94,5 +96,40 @@ describe("useProjectsView", () => {
     expect(result.current.view.projects.map((l) => l.key)).toEqual(["camille:voyage", "sam:cuisine", "sam:velo"]);
     expect(result.current.people.map((p) => p.profileId)).toEqual(["camille", "sam"]);
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("returns each loaded person's raw data and the active pins; a pinned line comes first", async () => {
+    sam.pinned_project = { project_profile_id: null, project_id: "cuisine" };
+    const { result } = renderHook(() => useProjectsView());
+    await waitFor(() => expect(result.current.view.projects.map((l) => l.key)).toEqual(["sam:cuisine", "camille:voyage"]));
+    expect(result.current.data).toEqual({ camille, sam });
+    expect([...result.current.pinned]).toEqual(["sam:cuisine"]);
+    expect(result.current.view.projects.map((l) => l.pinned)).toEqual([true, false]);
+  });
+
+  it("ignores a pin on a done project or on the partner's project that isn't shared (Review Focus 5)", async () => {
+    camille.projects = [...camille.projects!, { ...project("vieux", false), status: "done", done_at: "2026-11-30" }];
+    camille.pinned_project = { project_profile_id: null, project_id: "vieux" };
+    sam.pinned_project = { project_profile_id: "camille", project_id: "voyage" };
+    const { result } = renderHook(() => useProjectsView());
+    await waitFor(() => expect(result.current.data.sam).toBe(sam));
+    expect(result.current.pinned.size).toBe(0);
+    expect(result.current.view.projects.map((l) => [l.key, l.pinned])).toEqual([["camille:voyage", false], ["sam:cuisine", false]]);
+  });
+
+  it("onlyReferenced: also reads the partner for an own shared project, or a pin on their project", async () => {
+    camille.project_parts = [];
+    camille.projects = [project("voyage", true)];
+    const shared = renderHook(() => useProjectsView({ onlyReferenced: true }));
+    await waitFor(() => expect(shared.result.current.data.sam).toBe(sam));
+    shared.unmount();
+
+    camille.projects = [project("voyage", false)];
+    camille.pinned_project = { project_profile_id: "sam", project_id: "cuisine" };
+    invokeMock.mockClear();
+    const pinned = renderHook(() => useProjectsView({ onlyReferenced: true }));
+    await waitFor(() => expect([...pinned.result.current.pinned]).toEqual(["sam:cuisine"]));
+    expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
+    expect(pinned.result.current.incomplete).toBe(false);
   });
 });

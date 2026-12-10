@@ -1,4 +1,4 @@
-import type { Account, AccountProjection, Entry, Project, ProjectKind, ProjectPart } from "../types";
+import type { Account, AccountProjection, Entry, Project, ProjectKind, ProjectPart, ProjectPin } from "../types";
 import { currentBalanceOf, lastReadingDate } from "./accountRows";
 import { round2 } from "./operations";
 
@@ -135,6 +135,23 @@ export interface PersonData {
   projects: Project[];
   parts: ProjectPart[];
   reserve: number;
+  /** Projet épinglé (format 12), tel que stocké : pas encore vérifié. */
+  pin?: ProjectPin | null;
+}
+
+/** Épingles valides, par profil → clé du projet (spec §5.3, Review Focus 5) :
+ *  le projet existe chez une personne chargée, il est en cours, et c'est le
+ *  sien ou un projet commun d'un autre. Les autres épingles sont ignorées. */
+export function pinsOf(people: PersonData[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of people) {
+    if (!p.pin) continue;
+    const owner = p.pin.project_profile_id ?? p.profileId;
+    const target = people.find((x) => x.profileId === owner)?.projects.find((x) => x.id === p.pin!.project_id);
+    if (!target || target.status !== "active" || (owner !== p.profileId && !target.shared)) continue;
+    out[p.profileId] = projectKey(owner, target.id);
+  }
+  return out;
 }
 
 /** Un projet en cours, tel qu'affiché. `arrival` / `needed` : « AAAA-MM » et €/mois. */
@@ -151,10 +168,12 @@ export interface ProjectLine {
   arrival: string | null;
   late: boolean;
   due: boolean;
+  /** Épinglé par une des personnes chargées. */
+  pinned: boolean;
 }
 
 export interface ProjectsView {
-  /** Projets en cours, du plus proche au plus lointain, sans date à la fin. */
+  /** Projets en cours : les épinglés d'abord, puis du plus proche au plus lointain, sans date à la fin. */
   projects: ProjectLine[];
   /** Répartition de chaque personne, par profil. */
   people: Record<string, PersonSplit>;
@@ -194,8 +213,10 @@ interface Counted {
 
 /** Tous les projets en cours des personnes données (soi, et l'autre pour
  *  les projets communs), leur argent mis de côté, le €/mois qui tient la date
- *  et la date atteinte au rythme choisi. */
-export function projectsView(people: PersonData[], today: string): ProjectsView {
+ *  et la date atteinte au rythme choisi. Un projet épinglé (`pinned`, clés
+ *  `projectKey`), Immobilier ou Patrimoine relève du moteur (`projectPlan`) :
+ *  ni €/mois, ni date au rythme, jamais « en retard » ici (spec §5.2). */
+export function projectsView(people: PersonData[], today: string, pinned: ReadonlySet<string> = new Set()): ProjectsView {
   const cur = today.slice(0, 7);
   const active = people.flatMap((p, person) =>
     p.projects
@@ -247,7 +268,9 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
     splits[p.profileId] = allocate({ accounts: p.accounts, balance, reserve: p.reserve, claims });
   });
 
-  const projects = active.map(({ key, profileId, project }): ProjectLine => {
+  // Les épinglés en tête de liste ; l'ordre de service des parts (rank) ne change pas.
+  const listed = [...active].sort((a, b) => Number(pinned.has(b.key)) - Number(pinned.has(a.key)));
+  const projects = listed.map(({ key, profileId, project }): ProjectLine => {
     const mine = counted.filter((c) => c.key === key);
     const byPerson: Record<string, number> = {};
     for (const c of mine) {
@@ -258,17 +281,22 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
     }
     const saved = round2(Math.min(project.amount ?? Infinity, Object.values(byPerson).reduce((t, x) => t + x, 0)));
     const monthly = round2(mine.reduce((t, c) => t + c.monthly, 0));
+    const month = project.month;
+    const isPinned = pinned.has(key);
+    const due = month != null ? month <= cur : project.amount !== null && saved >= project.amount;
+    // Second moteur : le plan du projet répond (date possible, écart à la date).
+    if (isPinned || kindOf(project) !== "other") {
+      return { key, profileId, project, saved, byPerson, monthly, needed: null, arrival: null, late: false, due, pinned: isPinned };
+    }
     // La mise de côté des mois pas encore saisis compte pour le rythme (pas
     // de faux retard entre deux saisies), pas pour l'argent mis de côté.
     const pending = mine.reduce((t, c) => t + c.monthly * monthsBetween(c.pendingFrom, cur), 0);
     const missing = project.amount === null ? 0 : project.amount - Math.min(project.amount, saved + pending);
-    const month = project.month;
     const left = month ? monthsBetween(cur, month) : 0;
     const needed = month && missing > 0 && left > 0 ? ceil10(missing / left) : null;
     const arrival = missing <= 0 ? cur : monthly > 0 ? ymAdd(cur, Math.ceil(missing / monthly - 1e-9)) : null;
     const late = month != null && missing > 0 && (arrival == null || arrival > month);
-    const due = month != null ? month <= cur : project.amount !== null && saved >= project.amount;
-    return { key, profileId, project, saved, byPerson, monthly, needed, arrival, late, due };
+    return { key, profileId, project, saved, byPerson, monthly, needed, arrival, late, due, pinned: false };
   });
 
   return { projects, people: splits };

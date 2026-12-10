@@ -23,7 +23,7 @@ const project: Project = {
 };
 const line = (o: Partial<ProjectLine> = {}): ProjectLine => ({
   key: "camille:montre", profileId: "camille", project, saved: 5000, byPerson: { camille: 5000 }, monthly: 0, needed: null,
-  arrival: "2026-12", late: false, due: false, ...o,
+  arrival: "2026-12", late: false, due: false, pinned: false, ...o,
 });
 const view = (people: ProjectsView["people"], projects: ProjectLine[] = []): ProjectsView => ({ projects, people });
 const profiles = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];

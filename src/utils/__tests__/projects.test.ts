@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { allocate, ceil10, inReserve, kindOf, ymAdd, monthsBetween, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
-import type { Account, Entry, Project, ProjectPart } from "../../types";
+import { allocate, ceil10, inReserve, kindOf, ymAdd, monthsBetween, pinsOf, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
+import type { Account, Entry, Project, ProjectPart, ProjectPin } from "../../types";
 
 const la = { id: "la", envelope_type: "livret_a" } as const;
 const ldds = { id: "ldds", envelope_type: "ldds" } as const;
@@ -105,7 +105,7 @@ describe("helpers", () => {
 
 const TODAY = "2026-12-03";
 
-const project = (id: string, amount: number, month: string | null, extra: Partial<Project> = {}): Project => ({
+const project = (id: string, amount: number | null, month: string | null, extra: Partial<Project> = {}): Project => ({
   id, label: id, amount, month, shared: false, keeps_value: true, status: "active", done_at: null, modified_at: "2026-12-01T00:00:00Z", ...extra,
 });
 
@@ -117,7 +117,7 @@ const part = (projectProfile: string, projectId: string, accountId: string, base
 /** Une personne : un Livret A par solde donné, une saisie du jour sur chacun. */
 function person(
   profileId: string,
-  o: { balances: Record<string, number>; projects?: Project[]; parts?: ProjectPart[]; reserve?: number },
+  o: { balances: Record<string, number>; projects?: Project[]; parts?: ProjectPart[]; reserve?: number; pin?: ProjectPin | null },
 ): PersonData {
   const accounts = Object.keys(o.balances).map(
     (id): Account => ({ id, label: id, initial_balance: 0, target: 0, color: "#000", target_history: {}, envelope_type: "livret_a" }),
@@ -127,7 +127,7 @@ function person(
     account_id: a.id, current_balance: o.balances[a.id], target: 0, monthly_avg_contribution: 0, monthly_avg_gain: 0,
     estimated_target_date: null, on_track: true,
   }));
-  return { profileId, accounts, entries, perAccount, projects: o.projects ?? [], parts: o.parts ?? [], reserve: o.reserve ?? 0 };
+  return { profileId, accounts, entries, perAccount, projects: o.projects ?? [], parts: o.parts ?? [], reserve: o.reserve ?? 0, pin: o.pin ?? null };
 }
 
 const line = (v: ReturnType<typeof projectsView>, key: string) => v.projects.find((l) => l.key === key)!;
@@ -225,6 +225,77 @@ describe("projectsView", () => {
     expect(ymLabel("2028-12")).toBe("déc. 2028");
     expect(ymLabel("2027-06")).toBe("juin 2027");
     expect([ceil10(160), ceil10(160.01), ceil10(166.67)]).toEqual([160, 170, 170]);
+  });
+});
+
+describe("épinglage (spec §5.3)", () => {
+  it("puts the pinned project first and leaves its figures to the engine, allocation unchanged", () => {
+    const people = [person("sam", {
+      balances: { la: 1500 },
+      projects: [project("montre", 5000, "2027-06"), project("maison", 300000, "2029-06")],
+      parts: [part("sam", "montre", "la", 1000), part("sam", "maison", "la", 1000)],
+    })];
+    const plain = projectsView(people, TODAY);
+    expect(plain.projects.map((l) => l.key)).toEqual(["sam:montre", "sam:maison"]);
+    expect(line(plain, "sam:maison")).toMatchObject({ pinned: false, saved: 500, needed: 9990, late: true });
+
+    const v = projectsView(people, TODAY, new Set(["sam:maison"]));
+    expect(v.projects.map((l) => l.key)).toEqual(["sam:maison", "sam:montre"]);
+    expect(v.projects[0]).toMatchObject({ pinned: true, saved: 500, needed: null, arrival: null, late: false, due: false });
+    expect(line(v, "sam:montre")).toMatchObject({ pinned: false, saved: 1000, needed: 670, late: true });
+    expect(v.people).toEqual(plain.people);
+  });
+
+  it("an unpinned property or net-worth project goes to the engine too: no needed, no arrival, never late", () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 3000 },
+      projects: [
+        project("maison", null, "2027-06", { kind: "property" }),
+        project("million", 1_000_000, "2040-01", { kind: "net_worth" }),
+        project("velo", 2000, "2027-06"),
+      ],
+      parts: [part("sam", "maison", "la", 1000)],
+    })], TODAY);
+    expect(line(v, "sam:maison")).toMatchObject({ pinned: false, saved: 1000, needed: null, arrival: null, late: false, due: false });
+    expect(line(v, "sam:million")).toMatchObject({ needed: null, arrival: null, late: false, due: false });
+    expect(line(v, "sam:velo")).toMatchObject({ needed: 340, late: true });
+  });
+
+  it("keeps an undated pinned project first, then the others by date", () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 0 },
+      projects: [project("b", 1000, "2028-01"), project("someday", 1000, null), project("a", 1000, "2027-01")],
+    })], TODAY, new Set(["sam:someday"]));
+    expect(v.projects.map((l) => [l.key, l.pinned])).toEqual([["sam:someday", true], ["sam:a", false], ["sam:b", false]]);
+  });
+});
+
+describe("pinsOf (Review Focus 5)", () => {
+  const own = (id: string): ProjectPin => ({ project_profile_id: null, project_id: id });
+  const other = (profile: string, id: string): ProjectPin => ({ project_profile_id: profile, project_id: id });
+
+  it("keeps a pin on one's own active project, or on another's shared one", () => {
+    const pins = pinsOf([
+      person("camille", { balances: {}, projects: [project("maison", null, "2029-06", { kind: "property", shared: true })], pin: own("maison") }),
+      person("sam", { balances: {}, pin: other("camille", "maison") }),
+      person("lea", { balances: {}, projects: [project("velo", 800, null)], pin: other("lea", "velo") }),
+    ]);
+    expect(pins).toEqual({ camille: "camille:maison", sam: "camille:maison", lea: "lea:velo" });
+  });
+
+  it("ignores a pin on a missing project, a done one, or another's project that isn't shared", () => {
+    const pins = pinsOf([
+      person("camille", {
+        balances: {},
+        projects: [project("secret", 1000, null), project("vieux", 1000, null, { status: "done", done_at: "2026-11-30" })],
+        pin: own("vieux"),
+      }),
+      person("sam", { balances: {}, pin: other("camille", "secret") }),
+      person("lea", { balances: {}, pin: own("supprime") }),
+      person("tom", { balances: {}, pin: other("absent", "maison") }),
+      person("zoe", { balances: {} }),
+    ]);
+    expect(pins).toEqual({});
   });
 });
 

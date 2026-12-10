@@ -14,7 +14,7 @@ const project = (id: string, amount: number, month: string | null, shared = fals
 });
 const line = (p: Project, o: Partial<ProjectLine> = {}): ProjectLine => ({
   key: `camille:${p.id}`, profileId: "camille", project: p, saved: 0, byPerson: {}, monthly: 0, needed: null, arrival: null,
-  late: false, due: false, ...o,
+  late: false, due: false, pinned: false, ...o,
 });
 const view = (...projects: ProjectLine[]): ProjectsView => ({ projects, people: {} });
 const canWrite = { canWrite: true };
