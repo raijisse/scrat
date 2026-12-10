@@ -81,6 +81,8 @@ function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, curre
   const done = l.due && canWrite && <DoneButton onClick={() => onDone(l.key)} />;
   if (kind !== "other") return <EngineRow l={l} plan={plan} onOpen={onOpen} currency={currency} done={done} />;
   const pct = project.amount !== null && project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
+  // Épinglé sans parts : il reçoit le disponible, la tête dit tout (comme la feuille sans « Mis de côté »).
+  const pace = !l.pinned || l.saved > 0 || l.monthly > 0 || Object.keys(l.byPerson).length > 0;
   return (
     <li className="projects-row">
       <div className="projects-row-top">
@@ -101,11 +103,15 @@ function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, curre
         </span>
       </div>
       {l.pinned && (plan ? <ProjectHead plan={plan} currency={currency} compact /> : <p className="projects-row-pace">…</p>)}
-      <Gauge value={pct} size={8} label={project.label} />
-      <p className="projects-row-pace">
-        {l.arrival && `${ymLabel(l.arrival)} · `}
-        <Money value={l.monthly} currency={currency} />/mois
-      </p>
+      {pace && (
+        <>
+          <Gauge value={pct} size={8} label={project.label} />
+          <p className="projects-row-pace">
+            {l.arrival && `${ymLabel(l.arrival)} · `}
+            <Money value={l.monthly} currency={currency} />/mois
+          </p>
+        </>
+      )}
       {l.late && l.needed != null && project.month && (
         <p className="projects-row-late">
           <Money value={l.needed} currency={currency} />/mois pour {ymLabel(project.month)}

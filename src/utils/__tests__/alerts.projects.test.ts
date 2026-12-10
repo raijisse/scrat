@@ -106,8 +106,8 @@ describe("« À surveiller » : projets", () => {
         savings: flat(200_000), resale: flat(50_000), today: "2026-12-10",
       });
     const gap = (p: ProjectPlan) => (p.head as { kind: "gap"; value: number }).value;
-    const run = (plans: Record<string, ProjectPlan>) =>
-      buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [line()]), plans })
+    const run = (plans: Record<string, ProjectPlan>, l: ProjectLine = line({ pinned: true })) =>
+      buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [l]), plans })
         .filter((i) => i.id.startsWith("project-gap:"));
 
     it("says what is missing at the date, seen until resolved", () => {
@@ -118,6 +118,15 @@ describe("« À surveiller » : projets", () => {
       expect(out[0]).toMatchObject({ id: "project-gap:camille:montre", tone: "warn", icon: "alert", href: "/objectifs/projet/camille/montre", seenKey: "project-gap:camille:montre" });
       expect(out[0].title).toEqual(["Montre : il manque ", { money: -gap(p) }]);
       expect(Math.round(-gap(p) / 1000)).toBe(15);
+    });
+
+    it("only for a property or a pinned line (spec §5.9): an unpinned net worth with a date says nothing", () => {
+      const p = planAt(600_000);
+      const goal: Project = { ...project, id: "objectif-patrimoine", label: "Objectif patrimoine", kind: "net_worth" };
+      expect(run({ "camille:montre": p }, line({ project: goal, pinned: false }))).toEqual([]);
+      expect(run({ "camille:montre": p }, line({ pinned: false }))).toEqual([]);
+      expect(run({ "camille:montre": p }, line({ project: { ...project, kind: "property" }, pinned: false }))).toHaveLength(1);
+      expect(run({ "camille:montre": p }, line({ project: goal, pinned: true }))).toHaveLength(1);
     });
 
     it("says nothing when the plan fits, has no price, or has no plan", () => {

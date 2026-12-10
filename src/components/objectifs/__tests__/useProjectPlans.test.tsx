@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { DashboardData, Household, Project, ProjectPart } from "../../../types";
 import { principalFor } from "../../../utils/borrowing";
+import { todayLocalIso } from "../../../utils/dates";
+import { monthsBetween } from "../../../utils/projects";
 import { resaleCurve } from "../../../utils/propertyEquity";
 import camilleRaw from "../../../demo/fixtures/camille.json";
 import samRaw from "../../../demo/fixtures/sam.json";
@@ -37,13 +39,21 @@ vi.mock("../../../AppDataContext", () => ({
   useAppData: () => ({
     scopeParts: [{ profileId: "camille", data: camille }],
     households, profiles, reload: vi.fn(async () => ({ accounts: [], projection: null })),
+    // La projection de Patrimoine (useProjectionMembers) lit les mêmes données.
+    currentProfile: "camille", netWorth: camille.net_worth, projection: camille.projection, properties: camille.properties,
+    propertyUpdates: camille.property_updates, loans: camille.loans, projectionInterestEnabled: camille.projection_interest_enabled,
+    projectionInterestRate: camille.projection_interest_rate, accounts: camille.accounts, entries: camille.entries, history: camille.history,
+    accountHistory: camille.account_history, envelopeSummaries: camille.envelope_summaries ?? [], plans: [], allPositions: [],
   }),
 }));
 vi.mock("../../../ScopeContext", async (orig) => ({
   ...(await orig<typeof import("../../../ScopeContext")>()),
-  useScope: () => ({ isFoyer: false, scope: { kind: "profile", id: "camille" } }),
+  useScope: () => ({ isFoyer: false, scope: { kind: "profile", id: "camille" }, members: [{ id: "camille", name: "Camille" }] }),
+  useWriteProfile: () => ({ canWrite: true, blocked: false, profileId: "camille", reason: null, chooseLabel: "", chooseProfile: vi.fn() }),
 }));
-import { useProjectPlans } from "../useProjectPlans";
+import { usePlansOf, useProjectPlans } from "../useProjectPlans";
+import { useProjectionMembers } from "../useProjectionMembers";
+import { useProjectsView } from "../useProjectsView";
 
 beforeEach(() => {
   camille = {
@@ -175,6 +185,44 @@ describe("useProjectPlans", () => {
     expect(plan.principal).toBe(0);
     // La maison, non épinglée, garde ses parts.
     expect(savingsAt0(plans["camille:maison"])).toBeCloseTo(5_000, 6);
+  });
+
+  it("a spent (done) other project is no longer taken from the net-worth measure", async () => {
+    camille.projects = [
+      project("patrimoine", { label: "Objectif patrimoine", kind: "net_worth", amount: 500_000, month: "2035-01" }),
+      { ...montre, status: "done", done_at: "2026-11-30" },
+    ];
+    camille.project_parts = [part("camille", "montre", 10_000)];
+    camille.pinned_project = { project_profile_id: null, project_id: "patrimoine" };
+    const { plans } = await plansNow();
+    expect(plans["camille:patrimoine"].budget(0)).toBeCloseTo(camille.net_worth.total, 2);
+  });
+
+  it("changing the rate (data reloaded after set_projection_interest) changes the pinned house's budget", async () => {
+    camille.projection_interest_enabled = true;
+    camille.projection_interest_rate = 0.02;
+    const low = (await plansNow()).plans["camille:maison"];
+    camille = { ...camille, projection_interest_rate: 0.06 };
+    const high = (await plansNow()).plans["camille:maison"];
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
+    expect(high.budget(0)).toBeCloseTo(low.budget(0), 6);
+    expect(high.budget(k)).toBeGreaterThan(low.budget(k) + 100);
+  });
+
+  it("the « et si » apports move the projection, never a project's budget", async () => {
+    const { result } = renderHook(() => {
+      const members = useProjectionMembers();
+      const { plans, incomplete } = usePlansOf(useProjectsView());
+      return { members, plans, incomplete };
+    });
+    await waitFor(() => expect(result.current.incomplete).toBe(false));
+    const before = result.current.plans["camille:maison"];
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
+    act(() => result.current.members.setApports("camille", 10_000));
+    expect(result.current.members.apports.camille).toBe(10_000);
+    const after = result.current.plans["camille:maison"];
+    expect(after.budget(k)).toBe(before.budget(k));
+    expect(after.head).toEqual(before.head);
   });
 
   it("a shared net-worth project measures the whole household", async () => {

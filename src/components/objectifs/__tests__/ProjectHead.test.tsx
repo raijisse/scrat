@@ -26,6 +26,12 @@ describe("ProjectHead", () => {
     expect(text()).toMatch(/entre\S+\(3%\)et\S+\(5%\)/);
   });
 
+  it("date already reached: no range repeating the same month", () => {
+    render(<ProjectHead plan={plan({ price: 300_000 })} currency="EUR" />);
+    expect(text()).toContain("Possibleendéc.2026");
+    expect(text()).not.toContain("entre");
+  });
+
   it("date never reached: « — »", () => {
     const { container } = render(<ProjectHead plan={plan({ price: 5_000_000 })} currency="EUR" />);
     expect(text()).toContain("—");

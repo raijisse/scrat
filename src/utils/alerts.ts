@@ -545,6 +545,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   // Projet épinglé ou Immobilier : le plan ne tient pas à sa date. Vu, il ne
   // revient qu'une fois réglé puis revenu (le montant bouge chaque jour).
   for (const l of opts.projects?.projects ?? []) {
+    // Spec §5.9 : un projet Immobilier ou épinglé seulement (pas un Patrimoine qui mesure sans prendre).
+    if (kindOf(l.project) !== "property" && !l.pinned) continue;
     const head = opts.plans?.[l.key]?.head;
     if (!head || head.kind !== "gap" || !(head.value < 0)) continue;
     out.push({

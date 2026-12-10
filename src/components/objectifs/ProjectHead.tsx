@@ -51,7 +51,7 @@ export function ProjectHead({ plan, currency, compact }: Props) {
             </span>
           )}
         </p>
-        {head.month !== null && head.early && head.late && rates && (
+        {head.month !== null && head.early && head.late && rates && !(head.early === head.month && head.late === head.month) && (
           <p className="ph-range">
             entre {ymLabel(head.early)} ({fmtRate(rates.down)}) et {ymLabel(head.late)} ({fmtRate(rates.up)})
           </p>

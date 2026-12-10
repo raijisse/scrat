@@ -148,6 +148,14 @@ describe("ProjectsCard, second engine", () => {
     expect(text()).toContain("Ilmanque");
   });
 
+  it("a pinned « other » line without parts: the head only, no gauge nor « 0 €/mois »", () => {
+    const montre = line(project("montre", 5000, "2028-12"), { pinned: true });
+    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(9000), resale: [] }) });
+    expect(text()).toContain("Çapasse");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(text()).not.toContain("/mois");
+  });
+
   it("a due property line asks « C'est fait ? » like the other lines, and only when writing is possible", () => {
     const h = handlers();
     const maison = line(house(), { pinned: true, due: true });
