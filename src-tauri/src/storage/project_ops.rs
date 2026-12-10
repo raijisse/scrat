@@ -118,7 +118,11 @@ fn valid_loan(l: &LoanTerms) -> Result<LoanTerms, StorageError> {
 /// La revente vise un bien du profil indiqué.
 fn check_sale(uow: &mut Uow<'_>, sale: &Option<PropertyRef>) -> Result<(), StorageError> {
     if let Some(s) = sale {
-        if !uow.data(&s.profile_id)?.properties.iter().any(|p| p.id == s.property_id) {
+        let owned = validate_profile_id(&s.profile_id)
+            .and_then(|_| uow.data(&s.profile_id))
+            .map(|d| d.properties.iter().any(|p| p.id == s.property_id && p.share > 0.0))
+            .unwrap_or(false);
+        if !owned {
             return Err(invalid("Bien à vendre introuvable"));
         }
     }
@@ -167,9 +171,6 @@ fn project_from(fields: &ProjectFields, id: &str) -> Result<Project, StorageErro
         }
     };
     let sale = fields.sale.clone();
-    if let Some(s) = &sale {
-        validate_profile_id(&s.profile_id)?;
-    }
     Ok(Project {
         id: id.to_string(),
         label: label.to_string(),
@@ -215,7 +216,9 @@ pub fn update_project(store: &dyn Store, profile: &str, id: &str, fields: Projec
         project.status = data.projects[at].status;
         project.done_at = data.projects[at].done_at;
         data.projects[at] = project.clone();
-        if unshared {
+        if project.kind == ProjectKind::NetWorth {
+            drop_parts(uow, profile, id, true)?;
+        } else if unshared {
             drop_parts(uow, profile, id, false)?;
         }
         Ok(project)
@@ -913,6 +916,43 @@ mod tests {
         assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(Some("eva"), &theirs.id));
     }
 
+    fn updates_are_validated_like_creations(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        let e = update_project(s, "regis", &p.id, property(Some(300_000.0), None)).unwrap();
+        assert_eq!((e.kind, e.notary_rate), (ProjectKind::Property, Some(0.075)));
+        let before = h.fingerprint();
+        let bad = ProjectFields { loan: Some(loan(0.04, 421, Some(900.0), None)), ..property(Some(300_000.0), None) };
+        assert!(matches!(update_project(s, "regis", &p.id, bad), Err(StorageError::Invalid(_))));
+        assert_eq!(h.fingerprint(), before);
+    }
+
+    fn turning_a_project_into_net_worth_drops_its_parts_everywhere(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", shared("Cuisine")).unwrap();
+        set_project_parts(s, "regis", "regis", &p.id, vec![part("livret-a", 100.0, "2026-11", 0.0)]).unwrap();
+        set_project_parts(s, "eva", "regis", &p.id, vec![part("livret-a", 100.0, "2026-11", 0.0)]).unwrap();
+        update_project(s, "regis", &p.id, ProjectFields { kind: ProjectKind::NetWorth, ..shared("Cuisine") }).unwrap();
+        assert!(parts_of(s, "regis").is_empty() && parts_of(s, "eva").is_empty());
+    }
+
+    fn sale_needs_a_known_profile_and_a_share(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut d = s.load_data("regis").unwrap();
+        d.properties.push(Property { id: "vide".into(), label: "Vide".into(), purchase_price: 1.0, share: 0.0, modified_at: epoch(), purchase_date: None, usage: None });
+        ops::replace_data(s, "regis", d).unwrap();
+        let sale = |profile: &str| ProjectFields {
+            sale: Some(PropertyRef { profile_id: profile.into(), property_id: "vide".into() }),
+            ..property(Some(1.0), None)
+        };
+        refused(s, sale("regis"), "part nulle");
+        refused(s, sale("zoe"), "profil inconnu");
+        refused(s, sale("../x"), "profil illisible");
+    }
+
     macro_rules! on_both_backends {
         ($($name:ident),* $(,)?) => {
             mod json_backend {
@@ -947,5 +987,8 @@ mod tests {
         pin_other_requires_shared,
         pin_none_clears,
         delete_and_finish_clear_own_pin,
+        updates_are_validated_like_creations,
+        turning_a_project_into_net_worth_drops_its_parts_everywhere,
+        sale_needs_a_known_profile_and_a_share,
     );
 }
