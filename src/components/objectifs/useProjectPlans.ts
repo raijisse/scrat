@@ -17,9 +17,30 @@ function addCurves(curves: number[][]): number[] {
   return curves[0].map((_, k) => curves.reduce((t, c) => t + c[k], 0));
 }
 
-const equityOf = (d: DashboardData): EquityData => ({
+export const equityOf = (d: DashboardData): EquityData => ({
   properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans,
 });
+
+/**
+ * Les copies du bien vendu que la revente additionne : celle du propriétaire
+ * et, pour un projet commun, celles des autres (même libellé). Le plan et la
+ * page du projet lisent la même liste.
+ */
+export function saleCopies(sale: PropertyRef, shared: boolean, data: Record<string, DashboardData>): { data: DashboardData; propertyId: string }[] {
+  const owner = data[sale.profile_id];
+  if (!owner) return [];
+  const copies = [{ data: owner, propertyId: sale.property_id }];
+  const sold = (owner.properties ?? []).find((p) => p.id === sale.property_id);
+  if (shared && sold) {
+    const label = normalizeLabel(sold.label);
+    for (const [pid, d] of Object.entries(data)) {
+      if (pid === sale.profile_id) continue;
+      const copy = (d.properties ?? []).find((p) => normalizeLabel(p.label) === label);
+      if (copy) copies.push({ data: d, propertyId: copy.id });
+    }
+  }
+  return copies;
+}
 
 /**
  * Un plan par projet du second moteur (spec §5.2, §5.3, §5.8) : épinglé par
@@ -88,21 +109,9 @@ function buildPlans(o: {
     const parts = partsOf.get(pid)?.get(key);
     return parts ? [earmarkCurve({ cap: Infinity, parts, until }, PLAN_MONTHS, today)] : [];
   };
-  /** Revente du bien ; projet commun : plus les copies du bien chez les autres (même libellé). */
-  const resaleOf = (sale: PropertyRef, shared: boolean): number[] => {
-    const owner = data[sale.profile_id];
-    const curves = [resaleCurve(equityOf(owner), sale.property_id, PLAN_MONTHS, today)];
-    const sold = (owner.properties ?? []).find((p) => p.id === sale.property_id);
-    if (shared && sold) {
-      const label = normalizeLabel(sold.label);
-      for (const [pid, d] of Object.entries(data)) {
-        if (pid === sale.profile_id) continue;
-        const copy = (d.properties ?? []).find((p) => normalizeLabel(p.label) === label);
-        if (copy) curves.push(resaleCurve(equityOf(d), copy.id, PLAN_MONTHS, today));
-      }
-    }
-    return addCurves(curves);
-  };
+  /** Revente du bien : la somme des copies de `saleCopies`. */
+  const resaleOf = (sale: PropertyRef, shared: boolean): number[] =>
+    addCurves(saleCopies(sale, shared, data).map((c) => resaleCurve(equityOf(c.data), c.propertyId, PLAN_MONTHS, today)));
   /** Parts qui visent le projet d'une personne pas encore lue. */
   const refersUnread = (pid: string) => (people.find((p) => p.profileId === pid)?.parts ?? []).some((x) => !(x.project_profile_id in data));
 

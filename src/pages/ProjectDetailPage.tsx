@@ -3,26 +3,20 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { useWriteProfile } from "../ScopeContext";
 import { BudgetChart, chartMonths } from "../components/objectifs/BudgetChart";
+import { Summary } from "../components/objectifs/Hypotheses";
 import { ProjectHead } from "../components/objectifs/ProjectHead";
 import { ProjectSheet } from "../components/objectifs/ProjectSheet";
 import { apportsOf } from "../components/objectifs/projectionModel";
 import { useProjectionMembers } from "../components/objectifs/useProjectionMembers";
-import { usePlansOf } from "../components/objectifs/useProjectPlans";
+import { equityOf, saleCopies, usePlansOf } from "../components/objectifs/useProjectPlans";
 import { useProjectsView } from "../components/objectifs/useProjectsView";
 import { Button, Card, CardHeader, Money, PageHeader } from "../components/ui";
 import { todayLocalIso } from "../utils/dates";
-import { fmtPct, fmtRate } from "../utils/format";
+import { fmtRate } from "../utils/format";
 import type { ProjectPlan } from "../utils/projectPlan";
 import { kindOf, monthsBetween, projectKey, ymLabel, type PersonData, type ProjectLine } from "../utils/projects";
-import { crdAt, valueAt } from "../utils/propertyEquity";
+import { currentOf } from "../utils/propertyEquity";
 import "./ProjectDetailPage.css";
-
-/** Dernier jour du mois « AAAA-MM » ; aujourd'hui pour le mois en cours. */
-function monthEnd(ym: string, today: string): string {
-  if (ym <= today.slice(0, 7)) return today;
-  const last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
-  return `${ym}-${String(last).padStart(2, "0")}`;
-}
 
 function Row({ label, children, total }: { label: string; children: React.ReactNode; total?: boolean }) {
   return (
@@ -59,24 +53,24 @@ export function ProjectDetailPage() {
 
   const { project } = line;
   const kind = kindOf(project);
-  const k = monthsBetween(today.slice(0, 7), plan.refMonth);
+  const k = Math.max(0, monthsBetween(today.slice(0, 7), plan.refMonth));
   const target = project.amount ?? null;
 
-  // Revente au mois visé : la copie du propriétaire du bien, quote-part comprise.
+  // Revente au mois visé : la valeur retenue des copies que le plan additionne (quote-part
+  // comprise) moins le restant dû, de sorte que « valeur − restant dû » vaut la revente du plan.
   let sale: { value: number; crd: number } | null = null;
   if (kind === "property" && project.sale) {
-    const owner = data[project.sale.profile_id];
-    const prop = owner?.properties?.find((p) => p.id === project.sale!.property_id);
-    if (owner && prop) {
-      const eq = { properties: owner.properties ?? [], property_updates: owner.property_updates ?? [], loans: owner.loans };
-      const date = monthEnd(plan.refMonth, today);
-      sale = { value: prop.share * valueAt(eq, prop.id, date), crd: prop.share * crdAt(eq, prop.id, date) };
+    const copies = saleCopies(project.sale, project.shared, data);
+    if (copies.length > 0) {
+      const value = copies.reduce((t, c) => {
+        const share = (c.data.properties ?? []).find((p) => p.id === c.propertyId)?.share ?? 1;
+        return t + share * currentOf(equityOf(c.data), c.propertyId, today).value;
+      }, 0);
+      sale = { value, crd: value - plan.resale };
     }
   }
 
-  const rates = new Set(members.map((m) => m.rate));
-  const rate = rates.size === 1 ? [...rates][0] : null;
-  const monthly = members.reduce((t, m) => t + apportsOf(m), 0);
+  const summaryMembers = members.map((m) => ({ id: m.id, name: m.name, setting: m.setting, apports: apportsOf(m) }));
 
   const self: PersonData = people.find((p) => p.profileId === selfId) ?? {
     profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
@@ -125,7 +119,7 @@ export function ProjectDetailPage() {
         </Card>
       )}
       <Link className="pd-rate" to="/patrimoine#projection">
-        {rate !== null ? `Rendement ${fmtPct(rate, { ratio: true })}` : "Rythme actuel"} · <Money value={monthly} currency={currency} />/mois
+        <Summary members={summaryMembers} currency={currency} />
       </Link>
       {editing && (
         <ProjectSheet

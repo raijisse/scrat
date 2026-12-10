@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { DashboardData, Household, Project } from "../../types";
+import { normalizeLabel } from "../../utils/mergeProfiles";
+import { monthsBetween } from "../../utils/projects";
+import { resaleCurve } from "../../utils/propertyEquity";
+import { todayLocalIso } from "../../utils/dates";
 import camilleRaw from "../../demo/fixtures/camille.json";
 import samRaw from "../../demo/fixtures/sam.json";
 
@@ -21,7 +25,7 @@ vi.mock("../../AppDataContext", () => ({
     scopeParts: [{ profileId: "camille", data: camille }],
     households, profiles, currency: "EUR", currentProfile: "camille",
     netWorth: camille.net_worth, projection: camille.projection, properties: camille.properties, propertyUpdates: camille.property_updates,
-    loans: camille.loans, projectionInterestEnabled: true, projectionInterestRate: 0.04, accounts: camille.accounts, entries: camille.entries,
+    loans: camille.loans, projectionInterestEnabled: camille.projection_interest_enabled ?? true, projectionInterestRate: 0.04, accounts: camille.accounts, entries: camille.entries,
     history: camille.history, accountHistory: camille.account_history, envelopeSummaries: camille.envelope_summaries ?? [],
     plans: [], allPositions: [],
     reload: vi.fn(async () => ({ accounts: [], projection: null })),
@@ -79,7 +83,7 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText("Apport")).toBeInTheDocument();
     expect(screen.getByText("Frais de notaire")).toBeInTheDocument();
     expect(screen.queryByText(/revente/i)).toBeNull();
-    expect(screen.getByRole("link", { name: /Rendement/ })).toHaveAttribute("href", "/patrimoine#projection");
+    expect(screen.getByRole("link", { name: /\/an/ })).toHaveAttribute("href", "/patrimoine#projection");
     expect(screen.getByRole("link", { name: /Objectifs/ })).toHaveAttribute("href", "/objectifs");
     expect(screen.getByRole("button", { name: "Modifier" })).toBeInTheDocument();
     expect(screen.getByText(/juin 2029/)).toBeInTheDocument();
@@ -90,6 +94,47 @@ describe("ProjectDetailPage", () => {
     renderAt("/objectifs/projet/camille/maison");
     await screen.findByText("Financement");
     expect(screen.getByText("Apport").parentElement?.textContent).toMatch(/−/);
+  });
+
+  it("a shared house sold with the partner's copy: the breakdown sums to the plan's resale", async () => {
+    const APPART = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
+    camille.projects = [house({ shared: true, sale: { profile_id: "camille", property_id: APPART } })];
+    renderAt("/objectifs/projet/camille/maison");
+    await screen.findByText("Financement");
+    // La copie de Sam n'est lue qu'une fois sa lecture revenue.
+    await waitFor(() => {
+      const t = screen.getByText("Apport").parentElement!.textContent!.replace(/[\s\u202f\u00a0]/g, "");
+      expect(t).toMatch(/\d+€−\d+€\+\d+€/);
+    });
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
+    const label = normalizeLabel(camille.properties!.find((p) => p.id === APPART)!.label);
+    const copy = sam.properties!.find((p) => normalizeLabel(p.label) === label)!;
+    const eq = (d: DashboardData) => ({ properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans });
+    const resale = resaleCurve(eq(camille), APPART, k)[k] + resaleCurve(eq(sam), copy.id, k)[k];
+    const t = screen.getByText("Apport").parentElement!.textContent!.replace(/[\s\u202f\u00a0]/g, "");
+    const [, v, c] = t.match(/(\d+)€−(\d+)€\+/)!;
+    expect(Math.abs(+v - +c - resale)).toBeLessThan(2);
+  });
+
+  it("the hypotheses line gives the rate and the monthly pace", async () => {
+    renderAt("/objectifs/projet/camille/maison");
+    const link = await screen.findByRole("link", { name: /\/an/ });
+    expect(link.textContent).toMatch(/4,0\s*%\/an · .*€\/mois/);
+    expect(link).not.toHaveTextContent(/euros/);
+  });
+
+  it("without a rate the line says the current pace", async () => {
+    camille.projection_interest_enabled = false;
+    renderAt("/objectifs/projet/camille/maison");
+    const link = await screen.findByRole("link", { name: /rythme actuel/i });
+    expect(link.textContent).toMatch(/Rythme actuel · .*€\/mois/);
+  });
+
+  it("a past month never shows NaN", async () => {
+    camille.projects = [house({ month: "2025-01" })];
+    const { container } = renderAt("/objectifs/projet/camille/maison");
+    await screen.findByText("Financement");
+    expect(container.textContent).not.toMatch(/NaN/);
   });
 
   it("an unknown id goes back to the goals once the data is complete", async () => {
