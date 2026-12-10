@@ -1061,6 +1061,25 @@ describe("démo : projets", () => {
     expect(((await invoke("get_all_data", { profileId: "sam" })) as DashboardData).pinned_project ?? null).toBeNull();
   });
 
+  it("un bien sans prix mais avec un mois est accepté, frais de notaire 7,5 % par défaut", async () => {
+    const invoke = withProjects();
+    const home: Project = await invoke("add_project", {
+      profileId: "sam",
+      project: { label: "Maison", amount: null, kind: "property", notary_rate: null, loan: null, sale: null, month: "2029-06", shared: false, keeps_value: true },
+    });
+    expect(home).toMatchObject({ amount: null, kind: "property", notary_rate: 0.075 });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.projects!.find((p) => p.id === home.id)).toMatchObject({ amount: null, month: "2029-06", notary_rate: 0.075 });
+  });
+
+  it("un projet « other » avec un crédit est refusé", async () => {
+    const invoke = withProjects();
+    const loan = { rate: 0.04, months: 240, payment: 1_000, principal: null };
+    await expect(
+      invoke("add_project", { profileId: "sam", project: { label: "Voiture", amount: 5_000, kind: "other", notary_rate: null, loan, sale: null, month: null, shared: false, keeps_value: true } }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   it("un projet sans date est conservé par défaut et garde son état une fois terminé", async () => {
     const invoke = withProjects();
     const trip: Project = await invoke("add_project", { profileId: "sam", project: { label: "Voyage", amount: 3_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false } as never });

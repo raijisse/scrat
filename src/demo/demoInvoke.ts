@@ -103,13 +103,34 @@ function projectFrom(fields: ProjectFields, id: string): Project {
   const label = fields.label.trim();
   if (!label) throw invalid("Nom du projet manquant");
   if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
-  if (fields.amount === null) throw invalid("Le montant est obligatoire");
-  const amount = round2(fields.amount);
-  if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  const kind = fields.kind ?? "other";
+  let amount: number | null = null;
+  if (fields.amount !== null && fields.amount !== undefined) {
+    amount = round2(fields.amount);
+    if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  }
   const month = fields.month ?? null;
   if (month !== null && !MONTH.test(month)) throw invalid("Mois du projet : AAAA-MM");
+  const loan = fields.loan ?? null;
+  const sale = fields.sale ?? null;
+  let notary_rate: number | null = fields.notary_rate ?? null;
+  if (kind === "property") {
+    if (amount === null && month === null) throw invalid("Un bien demande un prix ou un mois");
+    notary_rate ??= 0.075;
+    if (!Number.isFinite(notary_rate) || notary_rate < 0 || notary_rate > 0.2) throw invalid("Frais de notaire entre 0 et 20 %");
+  } else {
+    if (amount === null) throw invalid("Le montant est obligatoire");
+    if (notary_rate !== null) throw invalid("Frais de notaire : réservés à un bien");
+    if (loan !== null || sale !== null) throw invalid("Crédit et revente : réservés à un bien");
+  }
+  if (loan !== null) {
+    if (!Number.isInteger(loan.months) || loan.months < 1 || loan.months > 420) throw invalid("Durée du crédit : 1 à 420 mois");
+    if (!Number.isFinite(loan.rate) || loan.rate < 0 || loan.rate > 0.2) throw invalid("Taux du crédit entre 0 et 20 %");
+    const given = [loan.payment, loan.principal].filter((x) => x !== null && x !== undefined);
+    if (given.length !== 1 || !((given[0] as number) > 0)) throw invalid("Crédit : une mensualité ou un montant, positif");
+  }
   return {
-    id, label, amount, kind: "other", notary_rate: null, loan: null, sale: null, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
+    id, label, amount, kind, notary_rate, loan, sale, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
     status: "active", done_at: null, modified_at: new Date().toISOString(),
   };
 }
