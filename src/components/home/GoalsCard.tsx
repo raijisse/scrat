@@ -18,6 +18,7 @@ export interface GoalRow {
   name: string;
   /** undefined : pas encore lu (« … ») ; null : aucune épingle valide. */
   line: ProjectLine | null | undefined;
+  /** null avec une ligne : pas de chiffre (données complètes, plan impossible). */
   plan: ProjectPlan | null;
 }
 
@@ -35,27 +36,30 @@ type ProjectsViewResult = ReturnType<typeof useProjectsView>;
 /**
  * Chaque personne, son projet épinglé (`data[pid].pinned_project`) résolu sur
  * les lignes de la vue. Une épingle invalide (projet supprimé, terminé, de
- * l'autre sans être commun) est ignorée ; une épingle sur un projet pas encore
- * lu, ou sans plan tant que l'autre manque, attend (« … »).
+ * l'autre sans être commun) est ignorée. « … » seulement tant qu'un membre
+ * attendu n'est pas lu (`incomplete`) : données complètes, une épingle dont le
+ * titulaire n'est pas lu (hors du foyer) est ignorée (Review Focus 5), et une
+ * ligne sans plan garde son libellé, sans chiffre.
  */
 export function pinnedGoalRows(
   persons: { id: string; name: string }[],
-  v: Pick<ProjectsViewResult, "view" | "people" | "data">,
+  v: Pick<ProjectsViewResult, "view" | "people" | "data" | "incomplete">,
   plans: Record<string, ProjectPlan>,
 ): GoalRow[] {
   const pins = pinsOf(v.people);
   return persons.map(({ id, name }): GoalRow => {
-    const waiting: GoalRow = { id, name, line: undefined, plan: null };
     const none: GoalRow = { id, name, line: null, plan: null };
+    const unread: GoalRow = v.incomplete ? { id, name, line: undefined, plan: null } : none;
     const pin = v.data[id]?.pinned_project;
-    if (!(id in v.data)) return waiting;
+    if (!(id in v.data)) return unread;
     if (!pin) return none;
-    if (!((pin.project_profile_id ?? id) in v.data)) return waiting;
+    if (!((pin.project_profile_id ?? id) in v.data)) return unread;
     const key = pins[id];
     const line = key ? v.view.projects.find((l) => l.key === key) : undefined;
     if (!line) return none;
     const plan = plans[key];
-    return plan ? { id, name, line, plan } : waiting;
+    if (plan) return { id, name, line, plan };
+    return v.incomplete ? { id, name, line: undefined, plan: null } : { id, name, line, plan: null };
   });
 }
 
@@ -114,7 +118,7 @@ function GoalItem({ group, rank, currency, showName }: { group: GoalGroup; rank:
           {showName && label && <span className="goal-label">{label}</span>}
         </div>
       )}
-      {line && plan ? <ProjectHead plan={plan} currency={currency} compact /> : <p className="goal-none">…</p>}
+      {!line ? <p className="goal-none">…</p> : plan && <ProjectHead plan={plan} currency={currency} compact />}
     </li>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { DashboardData, Project, ProjectPin } from "../../../types";
 import { jointMonth, projectPlan, type ProjectPlan } from "../../../utils/projectPlan";
@@ -20,8 +20,8 @@ const million = (extra: Partial<Project> = {}) =>
   project("objectif-patrimoine", { label: "Objectif patrimoine", kind: "net_worth", amount: 1_000_000, ...extra });
 const own = (id: string): ProjectPin => ({ project_profile_id: null, project_id: id });
 
-/** Les morceaux de useProjectsView pour les personnes données (lues). */
-function viewOf(persons: Record<string, { projects: Project[]; pin: ProjectPin | null }>) {
+/** Les morceaux de useProjectsView pour les personnes données (lues) ; `incomplete` : un membre attendu manque. */
+function viewOf(persons: Record<string, { projects: Project[]; pin: ProjectPin | null }>, incomplete = false) {
   const data = Object.fromEntries(
     Object.entries(persons).map(([id, p]) => [
       id,
@@ -29,7 +29,7 @@ function viewOf(persons: Record<string, { projects: Project[]; pin: ProjectPin |
     ]),
   );
   const people = Object.keys(data).map((id) => toPerson(id, data[id]));
-  return { data, people, view: projectsView(people, TODAY, new Set(Object.values(pinsOf(people)))) };
+  return { data, people, incomplete, view: projectsView(people, TODAY, new Set(Object.values(pinsOf(people)))) };
 }
 const flat = (v: number) => Array.from({ length: 1201 }, () => v);
 const grows = (start: number, monthly: number) => Array.from({ length: 1201 }, (_, k) => start + monthly * k);
@@ -70,18 +70,29 @@ describe("pinnedGoalRows — le projet épinglé de chaque personne", () => {
   });
 
   it("épingle sur le projet commun de l'autre, pas encore lu : undefined (« … »)", () => {
-    const v = viewOf({ camille: { projects: [], pin: { project_profile_id: "sam", project_id: "maison" } } });
+    const v = viewOf({ camille: { projects: [], pin: { project_profile_id: "sam", project_id: "maison" } } }, true);
     expect(pinnedGoalRows([CAMILLE], v, {})[0]).toMatchObject({ line: undefined, plan: null });
   });
 
   it("ligne épinglée sans plan (l'autre attendu pas encore lu) : undefined, jamais de chiffre partiel", () => {
-    const v = viewOf({ camille: { projects: [maison({ shared: true })], pin: own("maison") } });
+    const v = viewOf({ camille: { projects: [maison({ shared: true })], pin: own("maison") } }, true);
     expect(pinnedGoalRows([CAMILLE], v, {})[0]).toMatchObject({ line: undefined, plan: null });
   });
 
   it("personne pas encore lue : undefined", () => {
-    const v = viewOf({ camille: { projects: [maison()], pin: own("maison") } });
+    const v = viewOf({ camille: { projects: [maison()], pin: own("maison") } }, true);
     expect(pinnedGoalRows([CAMILLE, SAM], v, { "camille:maison": planOf(maison(), flat(1)) })[1].line).toBeUndefined();
+  });
+
+  it("données complètes : une épingle dont le titulaire ne sera jamais lu (hors du foyer) est ignorée, comme une personne absente", () => {
+    const v = viewOf({ camille: { projects: [], pin: { project_profile_id: "eva", project_id: "maison" } } });
+    expect(pinnedGoalRows([CAMILLE, SAM], v, {}).map((r) => r.line)).toEqual([null, null]);
+  });
+
+  it("données complètes, ligne épinglée sans plan : le projet, sans chiffre ni « … »", () => {
+    const v = viewOf({ camille: { projects: [maison()], pin: own("maison") } });
+    const [row] = pinnedGoalRows([CAMILLE], v, {});
+    expect(row).toMatchObject({ line: { key: "camille:maison" }, plan: null });
   });
 });
 
@@ -126,6 +137,26 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
     expect(text().match(/Çapasse/g)).toHaveLength(1);
   });
 
+  it("données complètes : l'épingle d'un titulaire jamais lu ne donne pas de ligne ; seule, pas de carte", () => {
+    const stray = { project_profile_id: "eva", project_id: "maison" };
+    const alone = viewOf({ camille: { projects: [], pin: stray } });
+    expect(renderCard(pinnedGoalRows([CAMILLE], alone, {}), false).container).toBeEmptyDOMElement();
+    cleanup();
+    const v = viewOf({ camille: { projects: [], pin: stray }, sam: { projects: [million()], pin: own("objectif-patrimoine") } });
+    const { container } = renderCard(pinnedGoalRows([CAMILLE, SAM], v, { "sam:objectif-patrimoine": planOf(million(), flat(1)) }), true);
+    expect(container.querySelectorAll(".goal")).toHaveLength(1);
+    expect(text()).not.toContain("Camille");
+    expect(text()).not.toContain("…");
+  });
+
+  it("données complètes, sans plan : le libellé seul, ni chiffre ni « … »", () => {
+    const v = viewOf({ camille: { projects: [maison()], pin: own("maison") } });
+    renderCard(pinnedGoalRows([CAMILLE], v, {}), false);
+    expect(screen.getByText("Maison")).toBeInTheDocument();
+    expect(text()).not.toContain("…");
+    expect(text()).not.toMatch(/\d/);
+  });
+
   it("aucune épingle : la carte est absente", () => {
     const v = viewOf({ camille: { projects: [maison()], pin: null }, sam: { projects: [], pin: null } });
     const { container } = renderCard(pinnedGoalRows([CAMILLE, SAM], v, {}), true);
@@ -133,7 +164,7 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
   });
 
   it("pas encore lu : « … », aucun chiffre", () => {
-    const v = viewOf({ camille: { projects: [maison({ shared: true })], pin: own("maison") } });
+    const v = viewOf({ camille: { projects: [maison({ shared: true })], pin: own("maison") } }, true);
     renderCard(pinnedGoalRows([CAMILLE], v, {}), false);
     expect(screen.getByText("…")).toBeInTheDocument();
     expect(text()).not.toMatch(/\d/);

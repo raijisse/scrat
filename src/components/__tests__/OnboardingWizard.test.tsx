@@ -302,4 +302,81 @@ describe("OnboardingWizard", () => {
     expect(invokeMock).toHaveBeenCalledWith("add_project", { project: expect.objectContaining({ amount: 300000, month: null }) });
     expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { pin: { project_profile_id: null, project_id: "p-2" } });
   });
+
+  /** Jusqu'à l'étape objectif, montant saisi. */
+  const toObjective = (amount = "500 000") => {
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.change(screen.getByLabelText(/Montant visé/i), { target: { value: amount } });
+  };
+  const count = (cmd: string) => invokeMock.mock.calls.filter(([c]) => c === cmd).length;
+
+  it("pin refused: says the project exists but isn't pinned; « Terminer » again only pins, never creates a second project", async () => {
+    let pinFails = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "add_project") return { id: "p-1" };
+      if (cmd === "set_pinned_project" && pinFails) throw new Error("réseau");
+      return true;
+    });
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Projet créé, pas mis en tête. Réessaie.");
+    expect(onDone).not.toHaveBeenCalled();
+
+    pinFails = false;
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(1);
+    expect(invokeMock.mock.calls.filter(([c]) => c === "set_pinned_project")).toEqual([
+      ["set_pinned_project", { pin: { project_profile_id: null, project_id: "p-1" } }],
+      ["set_pinned_project", { pin: { project_profile_id: null, project_id: "p-1" } }],
+    ]);
+  });
+
+  it("creation refused: says nothing was saved, onDone waits; the retry creates it", async () => {
+    let addFails = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "add_project") {
+        if (addFails) throw new Error("réseau");
+        return { id: "p-3" };
+      }
+      return true;
+    });
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'objectif n'a pas été enregistré. Réessaie.");
+    expect(count("set_pinned_project")).toBe(0);
+    expect(onDone).not.toHaveBeenCalled();
+
+    addFails = false;
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(2);
+    expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { pin: { project_profile_id: null, project_id: "p-3" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a double click (or a double submit) creates one project only", async () => {
+    let created!: (p: { id: string }) => void;
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "add_project" ? new Promise((resolve) => { created = resolve; }) : Promise.resolve(true));
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    const finish = screen.getByRole("button", { name: /Terminer/i });
+    fireEvent.click(finish);
+    fireEvent.click(finish);
+    fireEvent.submit(finish.closest("form")!);
+    expect(count("add_project")).toBe(1);
+    created({ id: "p-4" });
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(1);
+    expect(count("set_pinned_project")).toBe(1);
+  });
 });
