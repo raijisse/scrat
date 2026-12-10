@@ -225,6 +225,28 @@ describe("Patrimoine : projection", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_projection_interest", { enabled: expect.any(Boolean), rate: expect.any(Number) }));
   });
 
+  it("sans plan actif, le rythme moyen ; avec, les versements programmés à la place", () => {
+    const base = { ...appFrom(camille), projectionInterestEnabled: false };
+    app = base;
+    const { unmount } = renderAt("/patrimoine", profile());
+    const card = () => screen.getByRole("heading", { name: "Projection" }).closest("section")!;
+    expect(card()).toHaveTextContent("Apports : rythme moyen");
+    const monthly = (re: RegExp) => Number(re.exec((card().textContent ?? "").replace(/[\s\u202f\u00a0]/g, ""))![1].replace("−", "-"));
+    const trend = monthly(/12derniersmois\(([+\-−]?\d+)€\/mois/);
+    unmount();
+
+    const pea = camille.projection.per_account.find((a) => a.account_id === "pea")!;
+    const plan = {
+      id: "p1", account_id: "pea", kind: "buy", amount: 700, day_of_month: 5, start_date: "2026-01-05", paused: false,
+      position_id: "cw8", fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "2026-01-01T00:00:00Z",
+    };
+    app = { ...base, plans: [plan], allPositions: [...(base.allPositions ?? []), { id: "cw8" }] } as never;
+    renderAt("/patrimoine", profile());
+    expect(card()).toHaveTextContent("Apports : programmés");
+    // La pente des 12 derniers mois, avec les 700 € du plan à la place de la moyenne du PEA.
+    expect(monthly(/à([+\-−]?\d+)€\/mois\./)).toBe(trend + 700 - Math.round(pea.monthly_avg_contribution));
+  });
+
   it("en vue foyer, la projection partagée attend les données de chacun", async () => {
     withMemberData();
     renderAt("/patrimoine");
