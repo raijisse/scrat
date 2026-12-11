@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { DashboardData, Project, ProjectPin } from "../../../types";
-import { jointMonth, projectPlan, type ProjectPlan } from "../../../utils/projectPlan";
-import { pinsOf, projectsView, ymLabel } from "../../../utils/projects";
+import { projectPlan, type ProjectPlan } from "../../../utils/projectPlan";
+import { pinsOf, projectsView } from "../../../utils/projects";
 import { toPerson } from "../../objectifs/useProjectsView";
 import { GoalsCard, goalGroups, pinnedGoalRows, type GoalRow } from "../GoalsCard";
 
@@ -41,7 +41,7 @@ const text = () => (document.body.textContent ?? "").replace(/[\s  ]+/g, "");
 const renderCard = (rows: GoalRow[], isFoyer: boolean) =>
   render(
     <MemoryRouter>
-      <GoalsCard rows={rows} currency="EUR" isFoyer={isFoyer} today={TODAY} />
+      <GoalsCard rows={rows} currency="EUR" isFoyer={isFoyer} />
     </MemoryRouter>,
   );
 
@@ -97,32 +97,21 @@ describe("pinnedGoalRows — le projet épinglé de chaque personne", () => {
 });
 
 describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
-  it("profil : le libellé du projet et son chiffre de tête (ProjectHead compact), sans leviers", () => {
+  it("profil : le libellé, le chiffre à droite, le budget d'aujourd'hui ; plus de verdict", () => {
     const p = maison({ amount: 600_000 });
     const v = viewOf({ camille: { projects: [p], pin: own("maison") } });
     const rows = pinnedGoalRows([CAMILLE], v, { "camille:maison": planOf(p, flat(585_000)) });
     renderCard(rows, false);
     expect(screen.getByText("Maison")).toBeInTheDocument();
-    expect(text()).toContain("Ilmanque15k€");
+    expect(text()).toContain("585k€/600k€");
+    expect(text()).toContain("Budgetaujourd'hui≈585k€/600k€");
+    expect(text()).not.toContain("Ilmanque");
     expect(text()).not.toContain("Épargneenplus");
     expect(text()).not.toMatch(/objectif long terme/i);
     expect(screen.getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/objectifs");
   });
 
-  it("barre : apport réuni aujourd'hui sur ce qu'il faut réunir (Immobilier avec prix), mesure sur montant (Patrimoine)", () => {
-    const v = viewOf({ camille: { projects: [maison({ amount: 600_000 })], pin: own("maison") }, sam: { projects: [million()], pin: own("objectif-patrimoine") } });
-    const rows = pinnedGoalRows([CAMILLE, SAM], v, {
-      "camille:maison": planOf(maison({ amount: 600_000 }), flat(585_000)),
-      "sam:objectif-patrimoine": planOf(million(), grows(150_000, 5_000)),
-    });
-    renderCard(rows, true);
-    expect(screen.getByRole("progressbar", { name: "Maison" })).toHaveAttribute("aria-valuenow", "98");
-    expect(text()).toContain("Apportréuni585k€sur600k€");
-    expect(screen.getByRole("progressbar", { name: "Objectif patrimoine" })).toHaveAttribute("aria-valuenow", "15");
-    expect(text()).toContain("150k€sur");
-  });
-
-  it("pas de barre pour un projet Immobilier sans prix ni pour un projet Autre", () => {
+  it("pas de barre pour un projet Immobilier sans prix ; un projet Autre avec montant a la sienne, comme dans la liste", () => {
     const voyage = project("voyage", { label: "Voyage", amount: 3_000 });
     const v = viewOf({ camille: { projects: [maison()], pin: own("maison") }, sam: { projects: [voyage], pin: own("voyage") } });
     const rows = pinnedGoalRows([CAMILLE, SAM], v, {
@@ -130,7 +119,8 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
       "sam:voyage": planOf(voyage, flat(1_000)),
     });
     renderCard(rows, true);
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("progressbar", { name: "Maison" })).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Voyage" })).toHaveAttribute("aria-valuenow", "33");
   });
 
   it("foyer : une ligne par personne, son prénom puis son projet", () => {
@@ -142,9 +132,9 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
     const { container } = renderCard(rows, true);
     expect(container.querySelectorAll(".goal")).toHaveLength(2);
     expect(text()).toContain("CamilleMaison");
-    expect(text()).toContain("Budgetd'achat585k€");
     expect(text()).toContain("SamObjectifpatrimoine");
-    expect(text()).toContain(`Possibleen${ymLabel("2041-02").replace(/\s/g, "")}`);
+    expect(text()).toContain("150k€/1M€");
+    expect(screen.getByRole("progressbar", { name: "Objectif patrimoine" })).toHaveAttribute("aria-valuenow", "15");
   });
 
   it("projet commun épinglé par les deux : une seule ligne, ses deux personnes", () => {
@@ -158,7 +148,9 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
     expect(container.querySelectorAll(".goal")).toHaveLength(1);
     expect(screen.getAllByText("Maison")).toHaveLength(1);
     expect(text()).toContain("Camille&Sam");
-    expect(text().match(/Çapasse/g)).toHaveLength(1);
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    // Le chiffre puis le budget d'aujourd'hui : deux fois pour une seule ligne.
+    expect(text().match(/620k€\/600k€/g)).toHaveLength(2);
   });
 
   it("données complètes : l'épingle d'un titulaire jamais lu ne donne pas de ligne ; seule, pas de carte", () => {
@@ -194,18 +186,17 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
     expect(text()).not.toMatch(/\d/);
   });
 
-  it("les deux ont un projet Patrimoine personnel épinglé : « Ensemble », date commune (jointMonth)", () => {
+  it("les deux ont un projet Patrimoine personnel épinglé : « Ensemble : somme d'aujourd'hui / somme des montants »", () => {
     const a = million({ amount: 300_000 });
     const b = million({ amount: 200_000 });
     const v = viewOf({ camille: { projects: [a], pin: own("objectif-patrimoine") }, sam: { projects: [b], pin: own("objectif-patrimoine") } });
     const pa = planOf(a, grows(150_000, 2_000));
     const pb = planOf(b, grows(100_000, 1_000));
     const rows = pinnedGoalRows([CAMILLE, SAM], v, { "camille:objectif-patrimoine": pa, "sam:objectif-patrimoine": pb });
-    const month = jointMonth([pa, pb], 500_000, TODAY)!;
-    expect(month).toBe("2033-12");
     const { container } = renderCard(rows, true);
     const sum = container.querySelector(".goals-sum") as HTMLElement;
-    expect(sum.textContent?.replace(/[\s  ]+/g, "")).toBe(`Ensemble:500k€·possibleen${ymLabel(month).replace(/\s/g, "")}`);
+    expect(sum.textContent?.replace(/[\s  ]+/g, "")).toBe("Ensemble:250k€/500k€");
+    expect(sum.textContent).not.toMatch(/possible en/i);
   });
 
   it("pas de ligne « Ensemble » si l'un des projets Patrimoine est commun, ou en vue profil", () => {

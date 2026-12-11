@@ -470,7 +470,7 @@ export function DashboardPage() {
             Projets <SeeAllLink to="/objectifs">Tout voir</SeeAllLink>
           </h2>
         )}
-        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} today={today} phone />
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
         {cascadeSheet}
         {watchSheet}
         {todoSheet}
@@ -514,7 +514,7 @@ export function DashboardPage() {
           onSeeAll={() => setWatchAll(true)}
           className={hasGoals ? "ui-span-7" : "ui-span-12"}
         />
-        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} today={today} className="ui-span-5" />
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />
       </div>
       {allocationCard()}
       {cascadeSheet}

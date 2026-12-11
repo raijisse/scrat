@@ -389,11 +389,11 @@ describe("Accueil — cartes", () => {
     const card = document.querySelector(".goals") as HTMLElement;
     const rows = [...card.querySelectorAll(".goal")].map((r) => norm(r.textContent));
     expect(rows).toHaveLength(2);
-    // Chiffre de tête, puis la barre : patrimoine durable d'aujourd'hui sur le montant.
-    expect(rows[0]).toMatch(/^CCamilleObjectif patrimoine(Ça passe \+|Il manque )[\d ,]+ ?[kM]€[\d ,]+ ?[kM]€ sur 250 ?k€$/);
-    expect(rows[1]).toMatch(/^SSamObjectif patrimoine(Ça passe \+|Il manque )[\d ,]+ ?[kM]€[\d ,]+ ?[kM]€ sur 200 ?k€$/);
+    // Libellé, patrimoine durable d'aujourd'hui sur le montant, puis la barre.
+    expect(rows[0]).toMatch(/^CCamilleObjectif patrimoine[\d ,]+ ?k€ \/ 250 ?k€/);
+    expect(rows[1]).toMatch(/^SSamObjectif patrimoine[\d ,]+ ?k€ \/ 200 ?k€/);
     expect(card.querySelectorAll('[role="progressbar"]')).toHaveLength(2);
-    expect(norm(card.querySelector(".goals-sum")?.textContent)).toMatch(/^Ensemble : 450 ?k€ · (possible en \S+ \d{4}|—)$/);
+    expect(norm(card.querySelector(".goals-sum")?.textContent)).toMatch(/^Ensemble : [\d ,]+ ?k€ \/ 450 ?k€$/);
     expect(card.textContent).not.toMatch(/long terme/i);
     expect(dataCalls().filter(([cmd]) => cmd === "get_all_data")).toEqual([]);
     expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/objectifs");

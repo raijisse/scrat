@@ -1,9 +1,9 @@
 import { joinNames } from "../../ScopeContext";
-import { jointMonth, planProgress, type ProjectPlan } from "../../utils/projectPlan";
-import { kindOf, pinsOf, ymLabel, type ProjectLine } from "../../utils/projects";
-import { ProjectHead } from "../objectifs/ProjectHead";
+import type { ProjectPlan } from "../../utils/projectPlan";
+import { kindOf, pinsOf, type ProjectLine } from "../../utils/projects";
+import { ProjectBody, ProjectFigure } from "../objectifs/ProjectRow";
 import type { useProjectsView } from "../objectifs/useProjectsView";
-import { Avatar, AvatarStack, Callout, Card, CardHeader, Gauge, Money } from "../ui";
+import { Avatar, AvatarStack, Callout, Card, CardHeader, Money } from "../ui";
 import { SeeAllLink } from "./WatchCard";
 import "./GoalsCard.css";
 
@@ -78,8 +78,8 @@ export function goalGroups(rows: GoalRow[]): GoalGroup[] {
   return out;
 }
 
-/** « Ensemble » : chacun son projet Patrimoine personnel épinglé, la date où la somme atteint la somme des montants. */
-function jointOf(groups: GoalGroup[], today: string): { amount: number; month: string | null } | null {
+/** « Ensemble » : chacun son projet Patrimoine personnel épinglé : la somme d'aujourd'hui sur la somme des montants. */
+function jointOf(groups: GoalGroup[]): { now: number; amount: number } | null {
   const wealth = groups.flatMap((g) =>
     g.line && g.plan && kindOf(g.line.project) === "net_worth" && !g.line.project.shared && g.line.project.amount !== null
       ? [{ plan: g.plan, amount: g.line.project.amount }]
@@ -87,7 +87,7 @@ function jointOf(groups: GoalGroup[], today: string): { amount: number; month: s
   );
   if (wealth.length < 2) return null;
   const amount = wealth.reduce((t, w) => t + w.amount, 0);
-  return { amount, month: jointMonth(wealth.map((w) => w.plan), amount, today) };
+  return { now: wealth.reduce((t, w) => t + w.plan.now, 0), amount };
 }
 
 interface Props {
@@ -95,8 +95,6 @@ interface Props {
   rows: GoalRow[];
   currency: string;
   isFoyer: boolean;
-  /** « AAAA-MM-JJ ». */
-  today: string;
   phone?: boolean;
   className?: string;
 }
@@ -106,41 +104,39 @@ function GoalItem({ group, rank, currency, showName }: { group: GoalGroup; rank:
   const label = line?.project.label;
   return (
     <li className="goal">
-      {(showName || label) && (
+      {showName && (
         <div className="goal-top">
-          {showName &&
-            (names.length > 1 ? (
-              <AvatarStack names={names} size={22} />
-            ) : (
-              <Avatar name={names[0]} size={22} variant={rank % 2 === 0 ? "solid" : "soft"} />
-            ))}
-          <span className="goal-name">{showName ? joinNames(names) : label}</span>
-          {showName && label && <span className="goal-label">{label}</span>}
+          {names.length > 1 ? (
+            <AvatarStack names={names} size={22} />
+          ) : (
+            <Avatar name={names[0]} size={22} variant={rank % 2 === 0 ? "solid" : "soft"} />
+          )}
+          <span className="goal-name">{joinNames(names)}</span>
         </div>
       )}
-      {!line ? <p className="goal-none">…</p> : plan && <ProjectHead plan={plan} currency={currency} compact />}
-      {line && plan && kindOf(line.project) !== "other" && planProgress(plan) !== null && plan.need !== null && (
-        <Gauge
-          value={planProgress(plan) ?? 0}
-          size={8}
-          label={line.project.label}
-          className="goal-gauge"
-          start={
-            <>
-              {kindOf(line.project) === "property" && "Apport réuni "}
-              <Money value={plan.now} currency={currency} compact /> sur <Money value={plan.need} currency={currency} compact />
-            </>
-          }
-        />
+      {!line ? (
+        <p className="goal-none">…</p>
+      ) : (
+        <>
+          <div className="goal-line">
+            <span className={showName ? "goal-label" : "goal-name"}>{label}</span>
+            {plan && (
+              <span className="goal-figure">
+                <ProjectFigure line={line} plan={plan} currency={currency} />
+              </span>
+            )}
+          </div>
+          <ProjectBody line={line} plan={plan} currency={currency} />
+        </>
       )}
     </li>
   );
 }
 
-export function GoalsCard({ rows, currency, isFoyer, today, phone, className }: Props) {
+export function GoalsCard({ rows, currency, isFoyer, phone, className }: Props) {
   const groups = goalGroups(rows);
   if (groups.length === 0) return null;
-  const joint = isFoyer ? jointOf(groups, today) : null;
+  const joint = isFoyer ? jointOf(groups) : null;
   const cls = className ? `goals ${className}` : "goals";
   return (
     <Card stretch={!phone} className={cls}>
@@ -153,14 +149,7 @@ export function GoalsCard({ rows, currency, isFoyer, today, phone, className }: 
       {joint && (
         <div className="goals-sum">
           <Callout>
-            Ensemble : <b><Money value={joint.amount} currency={currency} compact /></b> ·{" "}
-            {joint.month ? (
-              <>
-                possible en <b>{ymLabel(joint.month)}</b>
-              </>
-            ) : (
-              "—"
-            )}
+            Ensemble : <b><Money value={joint.now} currency={currency} compact /></b> / <Money value={joint.amount} currency={currency} compact />
           </Callout>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earmarkCurve, idleStreams, jointMonth, measureCurve, planProgress, projectPlan, type PlanInput } from "../projectPlan";
+import { earmarkCurve, idleStreams, measureCurve, planProgress, projectPlan, type PlanInput } from "../projectPlan";
 
 const today = "2026-12-10";
 const loan = { rate: 0.04, months: 300, payment: 2000, principal: null };
@@ -138,13 +138,6 @@ describe("projectPlan", () => {
     expect(p.now).toBe(100_000);
     expect(p.need).toBe(250_000);
     expect(planProgress(p)).toBe(40);
-  });
-
-  it("joint_month", () => {
-    const a = projectPlan({ ...base, loan: null, notaryRate: 0 });
-    const b = projectPlan({ ...base, loan: null, notaryRate: 0, savings: flat(100_000) });
-    expect(jointMonth([a, b], 400_000, today)).toBe("2026-12");
-    expect(jointMonth([a, b], 400_001, today)).toBeNull();
   });
 });
 

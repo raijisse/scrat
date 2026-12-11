@@ -18,14 +18,27 @@
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
+.goal-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.goal-top + .goal-line {
+  margin-top: 8px;
+}
 .goal-label {
-  margin-left: auto;
-  font-size: var(--fs-s);
   color: var(--text-secondary);
+}
+.goal-figure {
   text-align: right;
 }
-.goal-top + .ph {
-  margin-top: 8px;
+.goal .projects-row-pace {
+  margin-top: 6px;
+}
+.goal .gauge,
+.goal [role="progressbar"] {
+  margin-top: 10px;
 }
 .goal-none {
   margin-top: 6px;
@@ -37,7 +50,4 @@
 }
 .goals-sum .num {
   font-size: inherit;
-}
-.goal-gauge {
-  margin-top: 10px;
 }

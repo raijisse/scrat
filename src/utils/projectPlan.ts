@@ -209,12 +209,3 @@ export function planProgress(plan: ProjectPlan): number | null {
   if (plan.need === null) return null;
   return plan.need === 0 ? 100 : (plan.now / plan.need) * 100;
 }
-
-/** Premier mois où la somme des budgets atteint `target` (ligne « Ensemble »). */
-export function jointMonth(plans: ProjectPlan[], target: number, today: string): string | null {
-  const now = today.slice(0, 7);
-  for (let k = 0; k <= PLAN_MONTHS; k++) {
-    if (plans.reduce((t, p) => t + p.budget(k), 0) >= target) return ymAdd(now, k);
-  }
-  return null;
-}
