@@ -99,7 +99,7 @@ describe("ProjectsCard, second engine", () => {
   const render1 = (lines: ProjectLine[], plans: Record<string, ReturnType<typeof mk>>, onOpen = vi.fn()) =>
     render(<ProjectsCard view={view(...lines)} plans={plans} selfId="camille" isFoyer={false} reserve={0} write={canWrite} onOpen={onOpen} {...handlers()} />);
 
-  it("lists the pinned house before the earlier watch, with head, credit, contribution and notary", () => {
+  it("lists the pinned house before the earlier watch", () => {
     const maison = house();
     const montre = project("montre", 5000, "2027-01");
     const person = { profileId: "camille", accounts: [], entries: [], perAccount: [], projects: [montre, maison], parts: [], reserve: 0 } as unknown as PersonData;
@@ -109,12 +109,6 @@ describe("ProjectsCard, second engine", () => {
     const rows = screen.getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Maison");
     expect(rows[1]).toHaveTextContent("Montre");
-    expect(text()).toContain("Ilmanque15k€");
-    expect(text()).not.toContain("Épargneenplus");
-    expect(text()).toContain("Crédit2000€/mois·4%·25ans");
-    expect(text()).toContain("Apport250k€");
-    expect(text()).toContain("Fraisdenotaire45k€");
-    expect(text()).toContain("juin2029");
   });
 
   it("tapping a property, a net_worth or a pinned line opens its page; others open the sheet", () => {
@@ -134,48 +128,51 @@ describe("ProjectsCard, second engine", () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
-  it("a net_worth line: measure over amount and the possible date", () => {
-    const p = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
-    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: flat(260_000), resale: [] }) });
-    expect(text()).toContain("260k€/250k€");
-    expect(text()).toContain("déc.2026");
-  });
-
-  it("a property line with a price: a gauge of the contribution gathered today over what is needed", () => {
-    render1([line(house())], { "camille:maison": mk({ price: 600_000, month: "2029-06" }) });
-    // 250 k€ (épargne + revente) sur 645 k€ − 378 905 € d'emprunt.
+  it("a property with price and date: gathered / objective, gauge, saving per month · date, budget today / price", () => {
+    render1([line(house())], { "camille:maison": mk({ price: 600_000, month: "2029-06", idle: flat(200_000) }) });
+    expect(text()).toContain("250k€/266k€");
     expect(screen.getByRole("progressbar", { name: "Maison" })).toHaveAttribute("aria-valuenow", "94");
-    expect(text()).toContain("Apportréuni250k€sur266k€");
+    expect(text()).toContain("540€/mois·juin2029");
+    expect(text()).toContain("Budgetaujourd'hui≈585k€/600k€");
+    expect(text()).not.toMatch(/Ilmanque|Çapasse|Crédit|Fraisdenotaire/);
   });
-
-  it("a property line with a date only: no gauge, the purchase budget says it all", () => {
+  it("a property with a date only: the date, no gauge, budget today alone", () => {
     render1([line({ ...house(), amount: null })], { "camille:maison": mk({ month: "2029-06" }) });
-    expect(text()).toContain("Budgetd'achat");
+    expect(text()).toContain("juin2029");
     expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(text()).toMatch(/Budgetaujourd'hui≈\d+k€(?!\/)/);
   });
-
-  it("a net_worth line: today's measure over the amount, in the figure and the gauge", () => {
-    const p = line({ ...project("objectif-patrimoine", 250_000, "2040-12"), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
-    const savings = Array.from({ length: 1201 }, (_, k) => 100_000 + 1_000 * k);
-    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, month: "2040-12", loan: null, notaryRate: 0, savings, resale: [] }) });
+  it("a property with a price only: the possible date and the rhythm", () => {
+    const savings = Array.from({ length: 1201 }, (_, k) => 150_000 + 2_000 * k);
+    render1([line({ ...house(), month: null })], { "camille:maison": mk({ price: 600_000, savings }) });
+    expect(text()).toContain("oct.2029·2000€/mois");
+  });
+  it("a loan covering everything: full gauge, no saving per month", () => {
+    render1([line({ ...house(), amount: 300_000 })], { "camille:maison": mk({ price: 300_000, month: "2029-06" }) });
+    expect(screen.getByRole("progressbar", { name: "Maison" })).toHaveAttribute("aria-valuenow", "100");
+    expect(text()).not.toContain("€/mois·");
+  });
+  it("a net worth goal: today / amount, gauge, saving per month · date", () => {
+    const p = line({ ...project("objectif-patrimoine", 250_000, "2033-12"), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, month: "2033-12", loan: null, notaryRate: 0, savings: flat(100_000), idle: flat(100_000), resale: [] }) });
     expect(text()).toContain("100k€/250k€");
-    expect(screen.getByRole("progressbar", { name: "Objectif patrimoine" })).toHaveAttribute("aria-valuenow", "40");
-    expect(text()).not.toContain("sur");
+    expect(text()).toContain("1790€/mois·déc.2033");
+    expect(text()).not.toContain("Budget");
   });
-
-  it("a pinned « other » line keeps its rows and adds the head", () => {
+  it("a pinned other project: what it receives over its amount, not its parts only, no head", () => {
     const montre = line(project("montre", 5000, "2028-12"), { pinned: true, saved: 1000, monthly: 167 });
-    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(1000), resale: [] }) });
-    expect(text()).toContain("1000/5000€");
-    expect(text()).toContain("Ilmanque");
+    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(3000), idle: flat(3000), resale: [] }) });
+    expect(text()).toContain("3000/5000€");
+    expect(text()).not.toMatch(/Ilmanque|Çapasse/);
   });
-
-  it("a pinned « other » line without parts: the head only, no gauge nor « 0 €/mois »", () => {
-    const montre = line(project("montre", 5000, "2028-12"), { pinned: true });
-    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(9000), resale: [] }) });
-    expect(text()).toContain("Çapasse");
-    expect(screen.queryByRole("progressbar")).toBeNull();
+  it("no date, nothing to show: no « 0 €/mois » line", () => {
+    render1([line({ ...house(), month: null, amount: 900_000 })], { "camille:maison": mk({ price: 900_000, savings: flat(0), resale: [] }) });
     expect(text()).not.toContain("/mois");
+  });
+  it("an engine line without its plan yet: « … », no figure", () => {
+    render1([line(house())], {});
+    expect(text()).toContain("…");
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("a due property line asks « C'est fait ? » like the other lines, and only when writing is possible", () => {
@@ -194,9 +191,7 @@ describe("ProjectsCard, second engine", () => {
     const maison = line(house(), { pinned: true });
     render1([maison], {});
     expect(text()).toContain("…");
-    expect(text()).not.toContain("Ilmanque");
-    expect(text()).not.toContain("Crédit");
-    expect(text()).not.toContain("Apport");
+    expect(text()).not.toMatch(/Ilmanque|Crédit|Apport|Budget/);
   });
 });
 

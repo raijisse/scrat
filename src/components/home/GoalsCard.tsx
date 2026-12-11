@@ -1,10 +1,9 @@
 import { joinNames } from "../../ScopeContext";
-import { jointMonth, type ProjectPlan } from "../../utils/projectPlan";
+import { jointMonth, planProgress, type ProjectPlan } from "../../utils/projectPlan";
 import { kindOf, pinsOf, ymLabel, type ProjectLine } from "../../utils/projects";
-import { ProjectGauge } from "../objectifs/ProjectGauge";
 import { ProjectHead } from "../objectifs/ProjectHead";
 import type { useProjectsView } from "../objectifs/useProjectsView";
-import { Avatar, AvatarStack, Callout, Card, CardHeader, Money } from "../ui";
+import { Avatar, AvatarStack, Callout, Card, CardHeader, Gauge, Money } from "../ui";
 import { SeeAllLink } from "./WatchCard";
 import "./GoalsCard.css";
 
@@ -120,8 +119,19 @@ function GoalItem({ group, rank, currency, showName }: { group: GoalGroup; rank:
         </div>
       )}
       {!line ? <p className="goal-none">…</p> : plan && <ProjectHead plan={plan} currency={currency} compact />}
-      {line && plan && kindOf(line.project) !== "other" && (
-        <ProjectGauge plan={plan} property={kindOf(line.project) === "property"} label={line.project.label} currency={currency} className="goal-gauge" />
+      {line && plan && kindOf(line.project) !== "other" && planProgress(plan) !== null && plan.need !== null && (
+        <Gauge
+          value={planProgress(plan) ?? 0}
+          size={8}
+          label={line.project.label}
+          className="goal-gauge"
+          start={
+            <>
+              {kindOf(line.project) === "property" && "Apport réuni "}
+              <Money value={plan.now} currency={currency} compact /> sur <Money value={plan.need} currency={currency} compact />
+            </>
+          }
+        />
       )}
     </li>
   );
