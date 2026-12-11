@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earmarkCurve, jointMonth, measureCurve, planProgress, projectPlan, type PlanInput } from "../projectPlan";
+import { earmarkCurve, idleStreams, jointMonth, measureCurve, planProgress, projectPlan, type PlanInput } from "../projectPlan";
 
 const today = "2026-12-10";
 const loan = { rate: 0.04, months: 300, payment: 2000, principal: null };
@@ -178,5 +178,42 @@ describe("curves", () => {
     const e = { cap: 100, parts: [{ base_amount: 100, base_month: "2026-12", monthly: 0 }], until: null };
     const c = measureCurve({ start: 1000, streams, minus: 50, earmarks: [e], months: 3, today });
     expect(c).toEqual([850, 860, 870, 880]);
+  });
+
+  it("monthly_needed_from_idle_and_resale_at_date", () => {
+    const p = projectPlan({ ...base, price: 600_000, month: "2029-06", idle: flat(200_000) });
+    expect(p.monthlyNeeded).toBe(540);
+  });
+  it("monthly_needed_places_new_savings_at_the_rate", () => {
+    const p = projectPlan({ ...base, price: 600_000, month: "2029-06", idle: flat(200_000), annualRate: 0.04 });
+    expect(p.monthlyNeeded).toBe(520);
+  });
+  it("monthly_needed_without_idle_holds_today_flat", () => {
+    const savings = Array.from({ length: 1201 }, (_, k) => 200_000 + 1_000 * k);
+    expect(projectPlan({ ...base, price: 600_000, month: "2029-06", savings }).monthlyNeeded).toBe(540);
+  });
+  it("monthly_needed_past_date", () => {
+    expect(projectPlan({ ...base, price: 600_000, month: "2026-06" }).monthlyNeeded).toBe(16_100);
+  });
+  it("monthly_needed_null_when_nothing_missing", () => {
+    expect(projectPlan({ ...base, price: 300_000, month: "2029-06" }).monthlyNeeded).toBeNull();
+    expect(projectPlan({ ...base, price: 600_000 }).monthlyNeeded).toBeNull();
+    expect(projectPlan({ ...base, month: "2029-06" }).monthlyNeeded).toBeNull();
+  });
+  it("monthly_needed_of_a_wealth_goal", () => {
+    const p = projectPlan({ ...base, price: 250_000, month: "2033-12", loan: null, notaryRate: 0, savings: flat(100_000), idle: flat(100_000), resale: [] });
+    expect(p.monthlyNeeded).toBe(1_790);
+  });
+  it("possible_and_rhythm", () => {
+    const savings = Array.from({ length: 1201 }, (_, k) => 150_000 + 2_000 * k);
+    const p = projectPlan({ ...base, price: 600_000, savings });
+    expect(p.possible).toBe("2029-10");
+    expect(p.monthly).toBe(2_000);
+    expect(projectPlan({ ...base, month: "2029-06" }).possible).toBeNull();
+  });
+  it("idle_streams_keep_withdrawals_and_drop_deposits", () => {
+    const s = { financialStart: 1, savingsMonthly: 300, realEstateStart: 2, realEstateMonthly: 5, annualRate: 0.03,
+      livrets: [{ balance: 10, monthly: 100, rate: 0.02, ceiling: null }, { balance: 10, monthly: -50, rate: 0.02, ceiling: null }] };
+    expect(idleStreams(s)).toEqual({ ...s, savingsMonthly: 0, livrets: [{ ...s.livrets[0], monthly: 0 }, s.livrets[1]] });
   });
 });
