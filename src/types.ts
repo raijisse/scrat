@@ -600,6 +600,8 @@ export interface DashboardData {
   projects?: Project[];
   /** Réserve de précaution du profil (format 9) ; somme des profils en foyer. */
   project_reserve?: number;
+  /** Projet épinglé du profil (format 12). */
+  pinned_project?: ProjectPin | null;
   /** Argent mis de côté par ce profil, sur ses comptes (format 10). */
   project_parts?: ProjectPart[];
   /** Titres suivis dans Marchés (format 11), dans l'ordre d'ajout. */
@@ -653,11 +655,27 @@ export interface CandleSeries {
 
 /** Une somme à réunir (une montre, un voyage, un apport), avec une date
  *  facultative. L'argent est mis de côté par compte (`ProjectPart`). */
+export type ProjectKind = "other" | "property" | "net_worth";
+
+/** Crédit d'un projet : exactement un de `payment` / `principal` est renseigné. */
+export interface LoanTerms { rate: number; months: number; payment: number | null; principal: number | null }
+
+/** Un bien du patrimoine (celui qu'un projet revend). */
+export interface PropertyRef { profile_id: string; property_id: string }
+
+/** Projet épinglé ; `project_profile_id` nul = son propre projet. */
+export interface ProjectPin { project_profile_id: string | null; project_id: string }
+
 export interface Project {
   id: string;
   label: string;
-  /** Montant à réunir, net d'impôt. */
-  amount: number;
+  /** Montant à réunir, net d'impôt ; `null` : pas de prix (bien à date). */
+  amount: number | null;
+  /** Absent = « other ». */
+  kind?: ProjectKind;
+  notary_rate?: number | null;
+  loan?: LoanTerms | null;
+  sale?: PropertyRef | null;
   /** « AAAA-MM » ; `null` : sans date. */
   month: string | null;
   /** Projet du foyer : visible dans la vue perso de chacun. */
@@ -673,7 +691,11 @@ export interface Project {
 /** Ce que l'utilisateur saisit (`POST` et `PUT /api/projects/{profile}`). */
 export interface ProjectFields {
   label: string;
-  amount: number;
+  amount: number | null;
+  kind: ProjectKind;
+  notary_rate: number | null;
+  loan: LoanTerms | null;
+  sale: PropertyRef | null;
   month: string | null;
   shared: boolean;
   keeps_value: boolean;

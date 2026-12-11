@@ -83,3 +83,21 @@
   font-size: var(--fs-s);
   color: var(--warn);
 }
+.funding-result {
+  margin: 0;
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}
+.funding-unit {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.funding-unit > input {
+  flex: 1;
+  min-width: 0;
+}
+.funding-unit > span {
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}

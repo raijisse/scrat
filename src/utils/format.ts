@@ -47,6 +47,11 @@ export function fmtPct(value: number, { decimals = 1, signed = false, ratio = fa
   return `${signed && v > 0 ? "+" : ""}${body}${NNBSP}%`;
 }
 
+/** Un taux : 0,03 → « 3 % », 0,035 → « 3,5 % », 0,0325 → « 3,25 % » (décimales seulement si besoin). */
+export function fmtRate(ratio: number): string {
+  return `${format(Math.round(ratio * 1e4) / 100, 0, 2)}${NNBSP}%`;
+}
+
 export interface NumberOptions {
   /** Nombre fixe de décimales. */
   decimals?: number;
@@ -90,4 +95,11 @@ export function fmtDate(input: string | Date, style: DateStyle = "court"): strin
  *  où les centimes n'apportent rien et débordaient la colonne. */
 export function fmtPrice(value: number): string {
   return fmtNumber(value, { decimals: Math.abs(value) >= 1000 ? 0 : 2 });
+}
+
+/** Durée d'un crédit en années : « 25 ans », « 22,5 ans » (jamais arrondie à tort), « 1 an ». */
+export function fmtLoanYears(months: number): string {
+  const y = Math.round((months / 12) * 100) / 100;
+  const n = String(y).replace(".", ",");
+  return `${n} ${y <= 1 ? "an" : "ans"}`;
 }

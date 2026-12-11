@@ -23,7 +23,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
-    StorageError, Project, ProjectPart, PriceAlert, Subscription, WatchItem, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
+    StorageError, LoanTerms, Project, ProjectPart, ProjectPin, PropertyRef, PriceAlert, Subscription, WatchItem, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -48,7 +48,7 @@ pub const DB_FILE: &str = "scrat.db";
 /// v8 = abonnements de consommation, v9 = projets et réserve, v10 = projets
 /// sans date, terminés, et parts mises de côté, v11 = titres suivis et alertes
 /// de prix.
-pub const DDL_VERSION: u32 = 11;
+pub const DDL_VERSION: u32 = 12;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -640,6 +640,60 @@ CREATE TABLE price_alerts (
 ) STRICT;
 "#;
 
+/// DDL v12 : `projects` reconstruite (montant facultatif, type, frais de
+/// notaire, crédit, bien vendu pour le financer) et projet épinglé du profil
+/// (`AppData.pinned_project`). `keeps_value` reste écrit pour un retour en
+/// arrière, l'application ne le lit plus. La cible patrimoniale positive
+/// devient le projet `objectif-patrimoine` (en dernier, `net_worth`), épinglé,
+/// sauf si ce projet existe déjà (même règle que la migration JSON).
+const DDL_V12: &str = r#"
+CREATE TABLE projects_v12 (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    label       TEXT NOT NULL,
+    amount      REAL CHECK (amount IS NULL OR amount > 0),
+    month       TEXT CHECK (month IS NULL OR month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+    shared      INTEGER NOT NULL CHECK (shared IN (0, 1)),
+    keeps_value INTEGER NOT NULL CHECK (keeps_value IN (0, 1)),
+    status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'done')),
+    done_at     TEXT,
+    modified_at TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'other' CHECK (kind IN ('other', 'property', 'net_worth')),
+    notary_rate REAL CHECK (notary_rate IS NULL OR (notary_rate >= 0 AND notary_rate < 1)),
+    loan_rate   REAL,
+    loan_months INTEGER,
+    loan_payment   REAL,
+    loan_principal REAL,
+    sale_profile_id  TEXT,
+    sale_property_id TEXT,
+    PRIMARY KEY (profile_id, id),
+    CHECK ((loan_rate IS NULL AND loan_months IS NULL AND loan_payment IS NULL AND loan_principal IS NULL)
+        OR (loan_rate >= 0 AND loan_months BETWEEN 1 AND 420 AND ((loan_payment IS NULL) <> (loan_principal IS NULL)))),
+    CHECK ((sale_profile_id IS NULL) = (sale_property_id IS NULL))
+) STRICT;
+INSERT INTO projects_v12 (profile_id, id, ord, label, amount, month, shared, keeps_value, status, done_at, modified_at)
+    SELECT profile_id, id, ord, label, amount, month, shared, keeps_value, status, done_at, modified_at FROM projects;
+DROP TABLE projects;
+ALTER TABLE projects_v12 RENAME TO projects;
+
+ALTER TABLE profile_settings ADD COLUMN pinned_project_profile_id TEXT;
+ALTER TABLE profile_settings ADD COLUMN pinned_project_id TEXT;
+
+INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, status, kind, modified_at)
+    SELECT s.profile_id, 'objectif-patrimoine',
+           COALESCE((SELECT MAX(p.ord) FROM projects p WHERE p.profile_id = s.profile_id), -1) + 1,
+           'Objectif patrimoine', s.ultimate_target_amount, substr(s.ultimate_target_date, 1, 7), 0, 1, 'active', 'net_worth',
+           s.modified_at
+    FROM profile_settings s
+    WHERE s.ultimate_target_amount > 0
+      AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.profile_id = s.profile_id AND p.id = 'objectif-patrimoine');
+UPDATE profile_settings SET pinned_project_id = 'objectif-patrimoine'
+    WHERE ultimate_target_amount > 0 AND pinned_project_id IS NULL
+      AND EXISTS (SELECT 1 FROM projects p WHERE p.profile_id = profile_settings.profile_id AND p.id = 'objectif-patrimoine' AND p.kind = 'net_worth');
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -654,6 +708,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (9, "v9 : projets et réserve", DDL_V9),
     (10, "v10 : projets sans date, terminés, parts", DDL_V10),
     (11, "v11 : titres suivis et alertes de prix", DDL_V11),
+    (12, "v12 : types de projet, financement, épinglage", DDL_V12),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1320,7 +1375,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     let settings = c
         .prepare_cached(
             "SELECT schema_version, objective_deadline, currency, ultimate_target_amount, ultimate_target_date,
-                    projection_interest_enabled, projection_interest_rate, modified_at, project_reserve
+                    projection_interest_enabled, projection_interest_rate, modified_at, project_reserve,
+                    pinned_project_profile_id, pinned_project_id
              FROM profile_settings WHERE profile_id = ?1",
         )?
         .query_row([profile], |r| {
@@ -1335,6 +1391,9 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 projection_interest_rate: r.get(6)?,
                 modified_at: col(r, 7)?,
                 project_reserve: r.get(8)?,
+                pinned_project: r.get::<_, Option<String>>(10)?.map(|project_id| -> rusqlite::Result<_> {
+                    Ok(ProjectPin { project_profile_id: r.get(9)?, project_id })
+                }).transpose()?,
                 ..AppData::empty()
             })
         })
@@ -1621,7 +1680,9 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
 
     data.projects = c
         .prepare_cached(
-            "SELECT id, label, amount, month, shared, keeps_value, status, done_at, modified_at
+            "SELECT id, label, amount, month, shared, keeps_value, status, done_at, modified_at,
+                    kind, notary_rate, loan_rate, loan_months, loan_payment, loan_principal,
+                    sale_profile_id, sale_property_id
              FROM projects WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1635,6 +1696,18 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 status: col(r, 6)?,
                 done_at: col_opt(r, 7)?,
                 modified_at: col(r, 8)?,
+                kind: col(r, 9)?,
+                notary_rate: r.get(10)?,
+                loan: r
+                    .get::<_, Option<f64>>(11)?
+                    .map(|rate| -> rusqlite::Result<_> {
+                        Ok(LoanTerms { rate, months: r.get(12)?, payment: r.get(13)?, principal: r.get(14)? })
+                    })
+                    .transpose()?,
+                sale: r
+                    .get::<_, Option<String>>(15)?
+                    .map(|profile_id| -> rusqlite::Result<_> { Ok(PropertyRef { profile_id, property_id: r.get(16)? }) })
+                    .transpose()?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1803,8 +1876,9 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     tx.prepare_cached(
         "INSERT INTO profile_settings (profile_id, schema_version, objective_deadline, currency,
              ultimate_target_amount, ultimate_target_date, projection_interest_enabled,
-             projection_interest_rate, modified_at, project_reserve)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             projection_interest_rate, modified_at, project_reserve,
+             pinned_project_profile_id, pinned_project_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?
     .execute(params![
         profile,
@@ -1817,6 +1891,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         d.projection_interest_rate,
         text(&d.modified_at)?,
         d.project_reserve,
+        d.pinned_project.as_ref().and_then(|p| p.project_profile_id.as_deref()),
+        d.pinned_project.as_ref().map(|p| p.project_id.as_str()),
     ])?;
 
     {
@@ -2100,8 +2176,9 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             }
         }
         let mut project = tx.prepare_cached(
-            "INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, status, done_at, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, status, done_at, modified_at,
+                 kind, notary_rate, loan_rate, loan_months, loan_payment, loan_principal, sale_profile_id, sale_property_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         )?;
         for (ord, p) in d.projects.iter().enumerate() {
             project.execute(params![
@@ -2116,6 +2193,14 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 text(&p.status)?,
                 opt_text(&p.done_at)?,
                 text(&p.modified_at)?,
+                text(&p.kind)?,
+                p.notary_rate,
+                p.loan.as_ref().map(|l| l.rate),
+                p.loan.as_ref().map(|l| l.months),
+                p.loan.as_ref().and_then(|l| l.payment),
+                p.loan.as_ref().and_then(|l| l.principal),
+                p.sale.as_ref().map(|r| r.profile_id.as_str()),
+                p.sale.as_ref().map(|r| r.property_id.as_str()),
             ])?;
         }
         let mut watch = tx.prepare_cached(
@@ -2438,8 +2523,9 @@ mod tests {
     //! dans la suite de contrat (`storage::contract`).
     use super::*;
     use crate::storage::contract::{
-        assert_same, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
+        assert_same, day, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
     };
+    use crate::storage::model::{epoch, LoanTerms, ProjectKind, ProjectPin, PropertyRef, OBJECTIVE_PROJECT_ID};
     use crate::storage::{ops, write_with, CoupleStatus};
     use crate::testutil::TempDir;
     use std::time::Instant;
@@ -2509,11 +2595,16 @@ mod tests {
             (
                 "profile_settings",
                 "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
-                 projection_interest_enabled projection_interest_rate modified_at project_reserve",
+                 projection_interest_enabled projection_interest_rate modified_at project_reserve \
+                 pinned_project_profile_id pinned_project_id",
             ),
             ("profiles", "id name color ord listed birth_year"),
             ("project_parts", "profile_id ord project_profile_id project_id account_id base_amount base_month monthly modified_at"),
-            ("projects", "profile_id id ord label amount month shared keeps_value status done_at modified_at"),
+            (
+                "projects",
+                "profile_id id ord label amount month shared keeps_value status done_at modified_at kind notary_rate \
+                 loan_rate loan_months loan_payment loan_principal sale_profile_id sale_property_id",
+            ),
             ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
@@ -2837,8 +2928,138 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant la v12 (format ≤ 11) : projets d'un seul type,
+    /// sans épingle. Sans cible patrimoniale : la montée la convertirait en projet,
+    /// ce que seuls les tests v12 observent (ils la remettent).
+    fn pre_v12(mut d: AppData) -> AppData {
+        d.pinned_project = None;
+        d.ultimate_target = None;
+        d.projects.retain(|p| p.kind == ProjectKind::Other && p.amount.is_some());
+        d
+    }
+
+    fn property_project() -> Project {
+        Project {
+            id: "maison".into(),
+            label: "Maison".into(),
+            amount: None,
+            kind: ProjectKind::Property,
+            notary_rate: Some(0.075),
+            loan: Some(LoanTerms { rate: 0.04, months: 300, payment: Some(2_000.0), principal: None }),
+            sale: Some(PropertyRef { profile_id: "regis".into(), property_id: "p1".into() }),
+            month: Some("2029-06".into()),
+            shared: false,
+            keeps_value: false,
+            status: crate::storage::model::ProjectStatus::Active,
+            done_at: None,
+            modified_at: epoch(),
+        }
+    }
+
+    /// Un projet bien (sans prix, crédit, revente) et l'épingle s'écrivent et se relisent à l'identique.
+    #[test]
+    fn v12_roundtrip_property_project() {
+        let h = SqliteHarness::new("sqlite-v12-roundtrip");
+        let s = h.store();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
+        let mut d = rich_data();
+        d.projects.push(property_project());
+        d.pinned_project = Some(ProjectPin { project_profile_id: Some("sam".into()), project_id: "maison".into() });
+        ops::replace_data(s, "eva", d.clone()).unwrap();
+        let back = s.load_data("eva").unwrap();
+        assert_eq!(back.projects, d.projects);
+        assert_eq!(back.pinned_project, d.pinned_project);
+        d.pinned_project = None;
+        ops::replace_data(s, "eva", d).unwrap();
+        assert_eq!(s.load_data("eva").unwrap().pinned_project, None);
+        h.sqlite().integrity_check().unwrap();
+    }
+
+    /// Un format 11 passe en 12 : la cible patrimoniale devient le projet épinglé
+    /// « Objectif patrimoine » (en dernier), les autres projets deviennent `other`.
+    #[test]
+    fn v12_upgrade_from_v11_converts_target() {
+        let dir = TempDir::new("sqlite-upgrade-v11");
+        old_base(dir.path(), 11, |s| {
+            let mut d = pre_v12(rich_data());
+            d.projects.truncate(1);
+            d.ultimate_target = Some(UltimateTarget { amount: 300_000.0, target_date: Some(day(2029, 6, 30)) });
+            ops::replace_data(s, "eva", d).unwrap();
+        });
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v11-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        let conn = lock(&s.writer);
+        let rows: Vec<(String, i64, String, Option<String>, Option<f64>, i64)> = conn
+            .prepare("SELECT id, ord, kind, month, amount, keeps_value FROM projects WHERE profile_id = 'eva' ORDER BY ord")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].1, rows[0].2.as_str()), (0, "other"));
+        assert_eq!(rows[1], ("objectif-patrimoine".into(), 1, "net_worth".into(), Some("2029-06".into()), Some(300_000.0), 1));
+        let pin: (Option<String>, Option<String>) = conn
+            .query_row("SELECT pinned_project_profile_id, pinned_project_id FROM profile_settings WHERE profile_id = 'eva'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(pin, (None, Some("objectif-patrimoine".into())));
+        drop(conn);
+        let read = s.load_data("eva").unwrap();
+        assert_eq!(read.projects[1].label, "Objectif patrimoine");
+        assert_eq!(read.pinned_project, Some(ProjectPin { project_profile_id: None, project_id: OBJECTIVE_PROJECT_ID.into() }));
+        s.integrity_check().unwrap();
+    }
+
+    /// Sans cible, ou avec un projet `objectif-patrimoine` déjà là, rien n'est converti ni épinglé.
+    #[test]
+    fn v12_upgrade_skips_conversion_without_target_or_when_already_converted() {
+        let dir = TempDir::new("sqlite-upgrade-v11-skip");
+        old_base(dir.path(), 11, |s| {
+            let mut d = pre_v12(rich_data());
+            d.projects.truncate(1);
+            d.projects[0].id = OBJECTIVE_PROJECT_ID.into();
+            d.ultimate_target = Some(UltimateTarget { amount: 300_000.0, target_date: None });
+            ops::replace_data(s, "eva", d).unwrap();
+            ops::add_profile(s, Profile { id: "bob".into(), name: "Bob".into(), color: "#222".into(), birth_year: None }).unwrap();
+            let mut b = pre_v12(small_data());
+            b.projects.clear();
+            b.ultimate_target = None;
+            ops::replace_data(s, "bob", b).unwrap();
+        });
+        let s = SqliteStore::open(dir.path()).unwrap();
+        for profile in ["eva", "bob"] {
+            let d = s.load_data(profile).unwrap();
+            assert_eq!(d.pinned_project, None, "{profile}");
+            assert_eq!(d.projects.len(), usize::from(profile == "eva"), "{profile}");
+        }
+    }
+
+    /// Un crédit ne porte pas à la fois mensualité et montant emprunté.
+    #[test]
+    fn v12_check_refuses_payment_and_principal() {
+        let h = SqliteHarness::new("sqlite-v12-check");
+        let s = h.store();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
+        ops::replace_data(s, "eva", small_data()).unwrap();
+        let conn = h.raw();
+        let insert = |id: &str, payment: Option<f64>, principal: Option<f64>| {
+            conn.execute(
+                "INSERT INTO projects (profile_id, id, ord, label, shared, keeps_value, modified_at, kind,
+                     loan_rate, loan_months, loan_payment, loan_principal)
+                 VALUES ('eva', ?1, 9, 'x', 0, 0, '2026-12-10T00:00:00Z', 'property', 0.04, 300, ?2, ?3)",
+                params![id, payment, principal],
+            )
+        };
+        assert!(insert("both", Some(2_000.0), Some(300_000.0)).is_err());
+        assert!(insert("neither", None, None).is_err());
+        assert!(insert("ok", Some(2_000.0), None).is_ok());
+    }
+
     /// Données représentables avant la v11 (format ≤ 10) : ni titre suivi, ni alerte de prix.
-    fn pre_v11(mut d: AppData) -> AppData {
+    fn pre_v11(d: AppData) -> AppData {
+        let mut d = pre_v12(d);
         d.watchlist.clear();
         d.price_alerts.clear();
         d

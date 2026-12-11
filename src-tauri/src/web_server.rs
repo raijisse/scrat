@@ -1253,6 +1253,22 @@ async fn put_project_reserve(
     Ok(Json(amount))
 }
 
+#[derive(Deserialize)]
+struct PinnedProjectPayload {
+    pin: Option<storage::ProjectPin>,
+}
+
+async fn put_pinned_project(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(payload): Json<PinnedProjectPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let pin = storage::project_ops::set_pinned_project(&*ctx.store, &profile, payload.pin).map_err(storage_err)?;
+    Ok(Json(pin))
+}
+
 async fn post_plan_confirm(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
@@ -1607,6 +1623,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/projects/{profile}", post(post_project))
         .route("/api/projects/{profile}/{id}", axum::routing::put(put_project).delete(delete_project_handler))
         .route("/api/project-reserve/{profile}", axum::routing::put(put_project_reserve))
+        .route("/api/pinned-project/{profile}", axum::routing::put(put_pinned_project))
         .route("/api/projects/{profile}/{id}/finish", post(post_project_finish))
         .route("/api/project-parts/{profile}/{project_profile}/{project_id}", axum::routing::put(put_project_parts))
         .route("/api/watchlist/{profile}", post(post_watchlist))
@@ -2844,6 +2861,49 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let left: Vec<String> = t.store().load_data("regis").unwrap().projects.into_iter().map(|p| p.label).collect();
         assert_eq!(left, ["Voiture"]);
+    }
+
+    #[tokio::test]
+    async fn pinned_project_writes_for_the_owner_only_and_shows_in_all_data() {
+        let t = TestServer::new("pinned-project-http");
+        known_profile(&t, "regis");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let (status, text) = call(owner_req("POST", "/api/projects/regis", r#"{"label":"Voiture","amount":15000}"#)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let id = serde_json::from_str::<serde_json::Value>(&text).unwrap()["id"].as_str().unwrap().to_string();
+
+        let pin = format!(r#"{{"pin":{{"project_profile_id":null,"project_id":"{id}"}}}}"#);
+        let (status, text) = call(owner_req("PUT", "/api/pinned-project/regis", &pin)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap()["project_id"].as_str(), Some(id.as_str()));
+        let (_, text) = call(get_as("/api/all/regis", "owner-token")).await;
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["pinned_project"]["project_id"].as_str(), Some(id.as_str()));
+
+        let (status, _) = call(owner_req("PUT", "/api/pinned-project/regis", r#"{"pin":{"project_id":"zzz"}}"#)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, text) = call(owner_req("PUT", "/api/pinned-project/regis", r#"{"pin":null}"#)).await;
+        assert_eq!((status, text.as_str()), (StatusCode::OK, "null"));
+        let (_, text) = call(get_as("/api/all/regis", "owner-token")).await;
+        assert!(serde_json::from_str::<serde_json::Value>(&text).unwrap()["pinned_project"].is_null());
+
+        let req = Request::builder()
+            .method("PUT")
+            .uri("/api/pinned-project/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(pin))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

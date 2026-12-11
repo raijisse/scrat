@@ -193,7 +193,7 @@ describe("OnboardingWizard", () => {
     toHome();
     expect(screen.getByRole("heading", { name: "Ton logement" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
-    expect(screen.getByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Objectif patrimoine" })).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("add_property", expect.anything());
   });
 
@@ -212,7 +212,7 @@ describe("OnboardingWizard", () => {
       ops: [{ kind: "property_valuation", date: todayLocalIso(), estimated_value: 320000, crd: 0, targets: [{ profile_id: "alice", property_id: "home" }] }],
     }));
     expect(invokeMock).not.toHaveBeenCalledWith("add_loan", expect.anything());
-    expect(await screen.findByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Objectif patrimoine" })).toBeInTheDocument();
   });
 
   it("logement à deux avec un prêt : parts de chacun, prêt sur les deux copies, restant dû par l'échéancier", async () => {
@@ -259,9 +259,13 @@ describe("OnboardingWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // logement → objective
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // objective → done
     await waitFor(() => expect(onDone).toHaveBeenCalled());
+    // Objectif passé : rien n'est créé.
+    expect(invokeMock).not.toHaveBeenCalledWith("add_project", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("set_pinned_project", expect.anything());
   });
 
-  it("setting an objective invokes set_ultimate_target then onDone", async () => {
+  it("setting an objective creates a pinned « Objectif patrimoine » project (net_worth), then onDone", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "add_project" ? { id: "p-1" } : true));
     const onDone = vi.fn();
     renderWizard(onDone);
     start();
@@ -269,8 +273,110 @@ describe("OnboardingWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
     fireEvent.change(screen.getByLabelText(/Montant visé/i), { target: { value: "500 000" } });
+    fireEvent.change(screen.getByLabelText(/Date cible/i), { target: { value: "2035-06-30" } });
     fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_ultimate_target", expect.objectContaining({ amount: 500000 })));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const calls = invokeMock.mock.calls.filter(([cmd]) => cmd === "add_project" || cmd === "set_pinned_project");
+    expect(calls).toEqual([
+      ["add_project", { project: {
+        kind: "net_worth", label: "Objectif patrimoine", amount: 500000, month: "2035-06", shared: false, keeps_value: true,
+        notary_rate: null, loan: null, sale: null,
+      } }],
+      ["set_pinned_project", { pin: { project_profile_id: null, project_id: "p-1" } }],
+    ]);
+    expect(invokeMock).not.toHaveBeenCalledWith("set_ultimate_target", expect.anything());
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("an objective without a date: the project has no month", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "add_project" ? { id: "p-2" } : true));
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.change(screen.getByLabelText(/Montant visé/i), { target: { value: "300 000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("add_project", { project: expect.objectContaining({ amount: 300000, month: null }) });
+    expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { pin: { project_profile_id: null, project_id: "p-2" } });
+  });
+
+  /** Jusqu'à l'étape objectif, montant saisi. */
+  const toObjective = (amount = "500 000") => {
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.change(screen.getByLabelText(/Montant visé/i), { target: { value: amount } });
+  };
+  const count = (cmd: string) => invokeMock.mock.calls.filter(([c]) => c === cmd).length;
+
+  it("pin refused: says the project exists but isn't pinned; « Terminer » again only pins, never creates a second project", async () => {
+    let pinFails = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "add_project") return { id: "p-1" };
+      if (cmd === "set_pinned_project" && pinFails) throw new Error("réseau");
+      return true;
+    });
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Projet créé, pas mis en tête. Réessaie.");
+    expect(onDone).not.toHaveBeenCalled();
+
+    pinFails = false;
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(1);
+    expect(invokeMock.mock.calls.filter(([c]) => c === "set_pinned_project")).toEqual([
+      ["set_pinned_project", { pin: { project_profile_id: null, project_id: "p-1" } }],
+      ["set_pinned_project", { pin: { project_profile_id: null, project_id: "p-1" } }],
+    ]);
+  });
+
+  it("creation refused: says nothing was saved, onDone waits; the retry creates it", async () => {
+    let addFails = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "add_project") {
+        if (addFails) throw new Error("réseau");
+        return { id: "p-3" };
+      }
+      return true;
+    });
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'objectif n'a pas été enregistré. Réessaie.");
+    expect(count("set_pinned_project")).toBe(0);
+    expect(onDone).not.toHaveBeenCalled();
+
+    addFails = false;
+    fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(2);
+    expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { pin: { project_profile_id: null, project_id: "p-3" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a double click (or a double submit) creates one project only", async () => {
+    let created!: (p: { id: string }) => void;
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "add_project" ? new Promise((resolve) => { created = resolve; }) : Promise.resolve(true));
+    const onDone = vi.fn();
+    renderWizard(onDone);
+    toObjective();
+    const finish = screen.getByRole("button", { name: /Terminer/i });
+    fireEvent.click(finish);
+    fireEvent.click(finish);
+    fireEvent.submit(finish.closest("form")!);
+    expect(count("add_project")).toBe(1);
+    created({ id: "p-4" });
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(count("add_project")).toBe(1);
+    expect(count("set_pinned_project")).toBe(1);
   });
 });

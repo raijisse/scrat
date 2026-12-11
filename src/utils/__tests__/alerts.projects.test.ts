@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Account, CeilingStatus, Project } from "../../types";
 import { buildInsights, type Insight } from "../alerts";
 import type { ProjectLine, ProjectsView } from "../projects";
+import { projectPlan, type ProjectPlan } from "../projectPlan";
 import { richToText } from "../richText";
 
 const eur = (v: number) => `${Math.round(v).toLocaleString("fr-FR").replace(/\s/g, " ")} €`;
@@ -23,7 +24,7 @@ const project: Project = {
 };
 const line = (o: Partial<ProjectLine> = {}): ProjectLine => ({
   key: "camille:montre", profileId: "camille", project, saved: 5000, byPerson: { camille: 5000 }, monthly: 0, needed: null,
-  arrival: "2026-12", late: false, due: false, ...o,
+  arrival: "2026-12", late: false, due: false, pinned: false, ...o,
 });
 const view = (people: ProjectsView["people"], projects: ProjectLine[] = []): ProjectsView => ({ projects, people });
 const profiles = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
@@ -70,8 +71,68 @@ describe("« À surveiller » : projets", () => {
     expect(due[0].body).toEqual([{ money: 5000 }, " / ", { money: 5000 }]);
   });
 
+  it("a due property or pinned project links to its page; an other one to the goals", () => {
+    const house: Project = { ...project, id: "maison", label: "Maison", kind: "property" };
+    const lines = [
+      line({ key: "camille:maison", project: house, due: true }),
+      line({ key: "camille:montre", due: true, pinned: true }),
+      line({ key: "camille:voyage", project: { ...project, id: "voyage", label: "Voyage" }, due: true }),
+    ];
+    const out = buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, lines) });
+    expect(out.filter((i) => i.id.startsWith("project-due:")).map((i) => [i.id, i.href])).toEqual([
+      ["project-due:camille:maison", "/objectifs/projet/camille/maison"],
+      ["project-due:camille:montre", "/objectifs/projet/camille/montre"],
+      ["project-due:camille:voyage", "/objectifs"],
+    ]);
+  });
+
   it("without projects, nothing about projects", () => {
     const out = buildInsights(data([acc("livret-a", "Livret A", "livret_a")]), { today: TODAY, profileId: "camille" });
     expect(out.filter((i) => i.id.includes("project"))).toEqual([]);
+  });
+
+  it("a due project without a price shows no « / price »", () => {
+    const out = buildInsights(data([]), {
+      today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [line({ due: true, project: { ...project, amount: null } })]),
+    });
+    expect(out.find((i) => i.id === "project-due:camille:montre")!.body).toEqual([{ money: 5000 }]);
+  });
+
+  describe("project-gap", () => {
+    const flat = (v: number) => Array(1201).fill(v);
+    const planAt = (price: number | null, month: string | null = "2029-06"): ProjectPlan =>
+      projectPlan({
+        price, month, notaryRate: 0.075, loan: { rate: 0.04, months: 300, payment: 2000, principal: null },
+        savings: flat(200_000), resale: flat(50_000), today: "2026-12-10",
+      });
+    const gap = (p: ProjectPlan) => (p.head as { kind: "gap"; value: number }).value;
+    const run = (plans: Record<string, ProjectPlan>, l: ProjectLine = line({ pinned: true })) =>
+      buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, [l]), plans })
+        .filter((i) => i.id.startsWith("project-gap:"));
+
+    it("says what is missing at the date, seen until resolved", () => {
+      const p = planAt(600_000);
+      const out = run({ "camille:montre": p });
+      expect(gap(p)).toBeLessThan(0);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ id: "project-gap:camille:montre", tone: "warn", icon: "alert", href: "/objectifs/projet/camille/montre", seenKey: "project-gap:camille:montre" });
+      expect(out[0].title).toEqual(["Montre : il manque ", { money: -gap(p) }]);
+      expect(Math.round(-gap(p) / 1000)).toBe(15);
+    });
+
+    it("only for a property or a pinned line (spec §5.9): an unpinned net worth with a date says nothing", () => {
+      const p = planAt(600_000);
+      const goal: Project = { ...project, id: "objectif-patrimoine", label: "Objectif patrimoine", kind: "net_worth" };
+      expect(run({ "camille:montre": p }, line({ project: goal, pinned: false }))).toEqual([]);
+      expect(run({ "camille:montre": p }, line({ pinned: false }))).toEqual([]);
+      expect(run({ "camille:montre": p }, line({ project: { ...project, kind: "property" }, pinned: false }))).toHaveLength(1);
+      expect(run({ "camille:montre": p }, line({ project: goal, pinned: true }))).toHaveLength(1);
+    });
+
+    it("says nothing when the plan fits, has no price, or has no plan", () => {
+      expect(run({ "camille:montre": planAt(575_000) })).toEqual([]);
+      expect(run({ "camille:montre": planAt(null) })).toEqual([]);
+      expect(run({})).toEqual([]);
+    });
   });
 });

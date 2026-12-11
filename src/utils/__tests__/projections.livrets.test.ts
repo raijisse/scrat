@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeYearlyCheckpoints, monthsToTargetWithInterest, projectCompound } from "../projections";
-import { goalModel } from "../objectives";
+import { goalStreams } from "../objectives";
 import type { LivretStream } from "../livrets";
 import type { DailyPoint, Projection } from "../../types";
 
@@ -64,7 +64,7 @@ describe("projection : les livrets à leur taux réglementé, plafond compris", 
   });
 });
 
-describe("goalModel avec les livrets", () => {
+describe("goalStreams avec les livrets", () => {
   const projection: Projection = {
     per_account: [
       { account_id: "la", current_balance: 22950, target: 0, monthly_avg_contribution: 300, monthly_avg_gain: 0, estimated_target_date: null, on_track: true },
@@ -77,13 +77,12 @@ describe("goalModel avec les livrets", () => {
     netWorth: { total: 42950, total_savings: 42950, total_equity: 0 },
     projection, properties: [], propertyUpdates: [], rate: 0.06, now: new Date(2026, 10, 12),
   };
-  it("un livret plein à 1,7 % ne compte plus au taux du curseur : l'objectif recule", () => {
-    const flat = goalModel(base);
-    const withLivret = goalModel({ ...base, livrets: [full] });
-    expect(withLivret.paceMonths!).toBeGreaterThan(flat.paceMonths!);
-    expect(withLivret.current).toBe(flat.current);
+  it("un livret plein à 1,7 % ne compte plus au taux du curseur : la cible recule", () => {
+    const flat = monthsToTargetWithInterest(goalStreams(base));
+    const withLivret = monthsToTargetWithInterest(goalStreams({ ...base, livrets: [full] }));
+    expect(withLivret!).toBeGreaterThan(flat!);
   });
   it("sans taux (rythme actuel) : les livrets ne changent rien", () => {
-    expect(goalModel({ ...base, rate: null, livrets: [full] })).toEqual(goalModel({ ...base, rate: null }));
+    expect(goalStreams({ ...base, rate: null, livrets: [full] })).toEqual(goalStreams({ ...base, rate: null }));
   });
 });

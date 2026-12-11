@@ -10,13 +10,19 @@ import type { StepValues } from "./pointWrites";
 import { cashLabel } from "../../utils/cash";
 import type { EquityData } from "../../utils/propertyEquity";
 
+/** Le projet épinglé, avant / après le point. */
 export interface GoalLine {
-  /** Profil (foyer) ; absent en périmètre profil. */
+  /** Profil (foyer) ; absent en périmètre profil, ou projet commun épinglé par les deux. */
   profileId?: string;
+  /** Foyer : la ou les personnes qui l'ont épinglé. */
   name?: string;
+  /** Libellé du projet. */
+  label?: string;
   /** Épargne versée par la personne sur la période. */
   saved?: number;
+  /** Montant du projet. */
   target: number;
+  /** « AAAA-MM » (ou « AAAA-MM-JJ ») ; null : sans date. */
   targetDate: string | null;
   before: number;
   after: number;
@@ -237,17 +243,17 @@ export function PointRecap(p: Props) {
           <section aria-label="Objectifs">
             <h2 className="pt-section">{p.isFoyer ? "Par personne" : "Objectifs"}</h2>
             <Card className="pt-goals">
-              {p.goals.map((g) => {
+              {p.goals.map((g, i) => {
                 const before = pctOf(g.before, g.target);
                 const after = pctOf(g.after, g.target);
                 return (
-                  <div key={g.profileId ?? "self"} className="pt-goal">
+                  <div key={g.profileId ?? `goal-${i}`} className="pt-goal">
                     <div className="pt-goal-top">
                       {g.name && g.profileId && (
                         <Avatar name={g.name} size={28} variant={p.memberOrder.indexOf(g.profileId) <= 0 ? "solid" : "soft"} />
                       )}
                       <span className="pt-goal-name">
-                        {g.name ?? (
+                        {g.name && g.label ? `${g.name} · ${g.label}` : g.name ?? g.label ?? (
                           <>
                             Objectif <Money value={g.target} currency={currency} />
                           </>
@@ -262,7 +268,7 @@ export function PointRecap(p: Props) {
                     <Gauge
                       value={after}
                       size={8}
-                      label={`Objectif long terme${g.name ? ` de ${g.name}` : ""}`}
+                      label={`${g.label ?? "Objectif"}${g.name ? ` de ${g.name}` : ""}`}
                       start={
                         <>
                           objectif {g.targetDate ? g.targetDate.slice(0, 4) : <Money value={g.target} currency={currency} />} :{" "}

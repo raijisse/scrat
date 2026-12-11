@@ -118,13 +118,14 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
     subscription: { label: "Box", amount: 39.99, every_months: 12, debit_date: "2026-12-14", shared: true },
   },
   delete_subscription: { subscriptionId: "s1" },
-  add_project: { project: { label: "Voyage", amount: 3000, month: null, shared: false, keeps_value: true } },
+  add_project: { project: { label: "Voyage", amount: 3000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: true } },
   update_project: {
     profileId: "bob", projectId: "p1",
-    project: { label: "Apport", amount: 100000, month: "2028-03", shared: true, keeps_value: true },
+    project: { label: "Apport", amount: 100000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: "2028-03", shared: true, keeps_value: true },
   },
   delete_project: { projectId: "p1" },
   set_project_reserve: { amount: 5000 },
+  set_pinned_project: { pin: { project_profile_id: null, project_id: "p1" } },
   set_project_parts: {
     projectProfileId: "alice", projectId: "p1",
     parts: [{ account_id: "livret-a", base_amount: 1000, base_month: "2026-11", monthly: 200 }],

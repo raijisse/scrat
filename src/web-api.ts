@@ -1,4 +1,4 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, FinishProjectRequest, WatchItem, PriceAlert, CandleSeries, Subscription, SubscriptionFields, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, ProjectPin, FinishProjectRequest, WatchItem, PriceAlert, CandleSeries, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -582,6 +582,11 @@ export function deleteProject(profile: string, id: string): Promise<boolean> {
 /** Rend la réserve enregistrée, au centime. */
 export function setProjectReserve(profile: string, amount: number): Promise<number> {
   return sendJson("PUT", `/api/project-reserve/${profile}`, { amount });
+}
+
+/** Épingle un projet (ou retire l'épingle avec `null`). Rend l'épingle enregistrée. */
+export function setPinnedProject(profile: string, pin: ProjectPin | null): Promise<ProjectPin | null> {
+  return sendJson("PUT", `/api/pinned-project/${profile}`, { pin });
 }
 
 /** Remplace ce que `profile` met de côté, sur ses comptes, pour le projet

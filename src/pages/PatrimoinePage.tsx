@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { Avatar, Button, EmptyState, Glyph, Money, PageHeader, Segmented } from "../components/ui";
@@ -9,6 +9,7 @@ import { NewPropertySheet } from "../components/patrimoine/PropertySheets";
 import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
+import { ProjectionCard } from "../components/patrimoine/ProjectionCard";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
 import { euroFundRate, incomeByMonth, lastMonths } from "../utils/livrets";
 import { useOwners } from "../components/patrimoine/AccountCells";
@@ -39,6 +40,7 @@ export function PatrimoinePage() {
   const [params] = useSearchParams();
   const filters = readPatrimoineFilters(params);
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const app = useAppData();
   const { isFoyer, members, scope, forgetSummaries } = useScope();
   const write = useWriteProfile();
@@ -102,6 +104,11 @@ export function PatrimoinePage() {
     .join(" · ");
   const periodLabel = period === "YTD" ? year : period === "1A" ? "12 mois" : period === "3M" ? "3 mois" : "1 mois";
   const empty = app.everLoaded && app.accounts.length === 0 && app.properties.length === 0;
+  // Le lien « /patrimoine#projection » (fiche d'un projet) : la carte est dans la page une fois les comptes là.
+  useEffect(() => {
+    if (hash !== "#projection" || empty) return;
+    document.getElementById("projection")?.scrollIntoView?.({ block: "start" });
+  }, [hash, empty]);
   const showAddProperty = !byClass && (!filters.groupe || filters.groupe === "immo");
 
   const addButton = (
@@ -165,6 +172,8 @@ export function PatrimoinePage() {
               href: byClass ? undefined : patrimoinePath({ ...filters, qui, groupe: g.key as PatrimoineFilters["groupe"] }),
             }))}
           />
+
+          <ProjectionCard />
 
           <div className="pat-filters">
             <div className="pat-filters-left" role="group" aria-label="Filtres">

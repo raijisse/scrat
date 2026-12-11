@@ -52,7 +52,13 @@ const IMPLIED_INFO = "Gains et pertes de marché rapportés au patrimoine financ
 const rateLabel = (s: RateSetting) => (s.on && s.rate > 0 ? `${fmtPct(s.rate, { ratio: true })}/an` : "rythme actuel");
 
 /** La ligne repliée : « 4,0 %/an · 1 113 €/mois · euros courants ». */
-function Summary({ members, real, currency }: Pick<Props, "members" | "real" | "currency">) {
+export function Summary({ members, real, currency }: {
+  members: Pick<MemberHypothesis, "id" | "name" | "setting" | "apports">[];
+  /** Absent : pas de mention des euros (page d'un projet). */
+  real?: boolean;
+  currency?: string;
+}) {
+  if (members.length === 0) return null;
   const labels = members.map((m) => rateLabel(m.setting));
   const same = labels.every((l) => l === labels[0]);
   const rateParts: ReactNode[] = same
@@ -62,7 +68,7 @@ function Summary({ members, real, currency }: Pick<Props, "members" | "real" | "
   const parts: ReactNode[] = [
     ...rateParts,
     <span key="apports"><Money value={apports} currency={currency} />/mois</span>,
-    real ? "euros d'aujourd'hui" : "euros courants",
+    ...(real === undefined ? [] : [real ? "euros d'aujourd'hui" : "euros courants"]),
   ];
   return (
     <>

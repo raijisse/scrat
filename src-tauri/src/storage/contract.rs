@@ -327,6 +327,7 @@ pub(crate) fn rich_data() -> AppData {
         .into_iter()
         .collect(),
         ultimate_target: Some(UltimateTarget { amount: 1_000_000.0, target_date: None }),
+        pinned_project: Some(super::model::ProjectPin { project_profile_id: Some("eva".into()), project_id: "cuisine".into() }),
         currency: "EUR".into(),
         positions: vec![
             Position {
@@ -533,9 +534,10 @@ pub(crate) fn rich_data() -> AppData {
             Subscription { id: "prime".into(), label: "Prime".into(), amount: 69.9, every_months: 12, debit_date: day(2026, 12, 14), shared: false, modified_at: epoch() },
         ],
         projects: vec![
-            Project { id: "apport".into(), label: "Apport maison".into(), amount: 100_000.0, month: Some("2028-03".into()), shared: true, keeps_value: true, status: ProjectStatus::Active, done_at: None, modified_at: ts("2026-11-27T10:00:00Z") },
-            Project { id: "voiture".into(), label: "Voiture".into(), amount: 15_000.0, month: Some("2027-09".into()), shared: false, keeps_value: false, status: ProjectStatus::Active, done_at: None, modified_at: epoch() },
-            Project { id: "montre".into(), label: "Montre".into(), amount: 5_000.0, month: None, shared: false, keeps_value: true, status: ProjectStatus::Done, done_at: Some(day(2026, 11, 30)), modified_at: epoch() },
+            Project { id: "apport".into(), label: "Apport maison".into(), amount: Some(100_000.0), kind: ProjectKind::Other, notary_rate: None, loan: None, sale: None, month: Some("2028-03".into()), shared: true, keeps_value: true, status: ProjectStatus::Active, done_at: None, modified_at: ts("2026-11-27T10:00:00Z") },
+            Project { id: "voiture".into(), label: "Voiture".into(), amount: Some(15_000.0), kind: ProjectKind::Other, notary_rate: None, loan: None, sale: None, month: Some("2027-09".into()), shared: false, keeps_value: false, status: ProjectStatus::Active, done_at: None, modified_at: epoch() },
+            Project { id: "residence".into(), label: "Résidence".into(), amount: Some(450_000.0), kind: ProjectKind::Property, notary_rate: Some(0.075), loan: Some(LoanTerms { rate: 0.0385, months: 240, payment: None, principal: Some(300_000.0) }), sale: Some(PropertyRef { profile_id: "regis".into(), property_id: "maison".into() }), month: None, shared: true, keeps_value: true, status: ProjectStatus::Active, done_at: None, modified_at: ts("2026-12-01T09:00:00Z") },
+            Project { id: "montre".into(), label: "Montre".into(), amount: Some(5_000.0), kind: ProjectKind::Other, notary_rate: None, loan: None, sale: None, month: None, shared: false, keeps_value: true, status: ProjectStatus::Done, done_at: Some(day(2026, 11, 30)), modified_at: epoch() },
         ],
         project_reserve: 5_000.0,
         project_parts: vec![

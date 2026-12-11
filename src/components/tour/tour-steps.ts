@@ -53,9 +53,9 @@ export const TOUR_STEPS: TourStep[] = [
   {
     key: "objectifs",
     route: "/objectifs",
-    anchors: ['[data-tour="objectif-lt"]', ...nav("/objectifs")],
-    title: "Objectifs, le cap qui motive",
-    body: "Une cible et une date : Scrat projette ton rythme d'épargne et te dit si tu y arrives.",
+    anchors: nav("/objectifs"),
+    title: "Objectifs : l'année et tes projets",
+    body: "Ton objectif de l'année, puis tes projets, celui que tu as épinglé en premier. Scrat dit si ton rythme tient.",
   },
   {
     key: "privacy",

@@ -80,6 +80,8 @@ export interface DemoSeed {
   subscriptions?: DemoSubscription[];
   /** Projets posés au démarrage, dans le profil qui les a saisis. */
   projects?: DemoProject[];
+  /** Projet épinglé de chaque profil au démarrage. */
+  pins?: Record<string, { project_profile_id: string | null; project_id: string }>;
   /** Réserve de précaution de chaque profil. */
   reserves?: Record<string, number>;
   /** Titres suivis et alertes de prix au démarrage (Marchés). */
@@ -102,13 +104,40 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 function projectFrom(fields: ProjectFields, id: string): Project {
   const label = fields.label.trim();
   if (!label) throw invalid("Nom du projet manquant");
-  if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
-  const amount = round2(fields.amount);
-  if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  // `char::is_control` de Rust : U+0000 à U+001F et U+007F à U+009F.
+  const control = [...label].some((c) => c.codePointAt(0)! < 0x20 || (c.codePointAt(0)! >= 0x7f && c.codePointAt(0)! <= 0x9f));
+  if ([...label].length > 80 || control) throw invalid("Nom du projet trop long ou illisible");
+  const kind = fields.kind ?? "other";
+  let amount: number | null = null;
+  if (fields.amount !== null && fields.amount !== undefined) {
+    amount = round2(fields.amount);
+    if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  }
   const month = fields.month ?? null;
   if (month !== null && !MONTH.test(month)) throw invalid("Mois du projet : AAAA-MM");
+  let loan = fields.loan ?? null;
+  const sale = fields.sale ?? null;
+  let notary_rate: number | null = fields.notary_rate ?? null;
+  if (kind === "property") {
+    if (amount === null && month === null) throw invalid("Un bien demande un prix ou un mois");
+    notary_rate ??= 0.075;
+    if (!Number.isFinite(notary_rate) || notary_rate < 0 || notary_rate > 0.2) throw invalid("Frais de notaire entre 0 et 20 %");
+  } else {
+    if (amount === null) throw invalid("Le montant est obligatoire");
+    if (notary_rate !== null) throw invalid("Frais de notaire : réservés à un bien");
+    if (loan !== null || sale !== null) throw invalid("Crédit et revente : réservés à un bien");
+  }
+  if (loan !== null) {
+    if (!Number.isInteger(loan.months) || loan.months < 1 || loan.months > 420) throw invalid("Durée du crédit : 1 à 420 mois");
+    if (!Number.isFinite(loan.rate) || loan.rate < 0 || loan.rate > 0.2) throw invalid("Taux du crédit entre 0 et 20 %");
+    const given = [loan.payment, loan.principal].filter((x) => x !== null && x !== undefined);
+    // Au centime, comme le serveur : 0,001 € n'est pas positif.
+    const cents = (x: number | null | undefined) => (x === null || x === undefined ? null : round2(x));
+    if (given.length !== 1 || !((cents(given[0]) as number) > 0)) throw invalid("Crédit : une mensualité ou un montant, positif");
+    loan = { rate: loan.rate, months: loan.months, payment: cents(loan.payment), principal: cents(loan.principal) };
+  }
   return {
-    id, label, amount, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
+    id, label, amount, kind, notary_rate, loan, sale, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
     status: "active", done_at: null, modified_at: new Date().toISOString(),
   };
 }
@@ -1020,7 +1049,25 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
 
   const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
   const subscriptionNotFound = (id: string) => new ApiError(404, `Abonnement introuvable : « ${id} »`);
+  /** Comme project_ops.rs::unpin_own : lâche l'épingle si elle vise son propre projet. */
+  const unpinOwn = (d: DashboardData, id: string) => {
+    if (d.pinned_project && d.pinned_project.project_profile_id === null && d.pinned_project.project_id === id) d.pinned_project = null;
+  };
   const projectNotFound = (id: string) => new ApiError(404, `Projet introuvable : « ${id} »`);
+  /** Comme project_ops.rs::check_sale : la revente vise un bien du profil indiqué, dont il détient une part. */
+  const checkSale = (sale: Project["sale"]) => {
+    if (!sale) return;
+    const owned = (data[sale.profile_id]?.properties ?? []).some((p) => p.id === sale.property_id && p.share > 0);
+    if (!owned) throw invalid("Bien à vendre introuvable");
+  };
+  /** Comme project_ops.rs::drop_parts : retire, chez chacun (le titulaire seulement si `ownerToo`), les parts du projet. */
+  const dropParts = (pid: string, projectId: string, ownerToo: boolean) => {
+    for (const [other, od] of Object.entries(data)) {
+      if ((ownerToo || other !== pid) && od.project_parts) {
+        od.project_parts = od.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
+      }
+    }
+  };
 
   // Marchés : le cours de référence d'un titre (celui d'une ligne détenue, sinon la table de la démo).
   function anchorOf(ticker: string): number {
@@ -1444,6 +1491,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const { profile_id, project_profile_id, project_id, ...fields } of seed.project_parts ?? []) {
     (profileData(profile_id).project_parts ??= []).push(...partsFrom([fields], project_profile_id, project_id));
   }
+  for (const [profile, pin] of Object.entries(seed.pins ?? {})) profileData(profile).pinned_project = pin;
   for (const [profile, amount] of Object.entries(seed.reserves ?? {})) profileData(profile).project_reserve = amount;
   for (const s of seed.plans ?? []) {
     const t = today();
@@ -1989,6 +2037,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     // --- projets et réserve (project_ops.rs)
     add_project: ({ profileId, project }) => {
       const created = projectFrom(project, newId());
+      checkSale(created.sale);
       (profileData(profileId || current).projects ??= []).push(created);
       return clone(created);
     },
@@ -1997,15 +2046,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const at = list.findIndex((p) => p.id === projectId);
       const next = projectFrom(project, projectId);
       if (at < 0) throw projectNotFound(projectId);
+      checkSale(next.sale);
       const pid = profileId || current;
-      // Plus commun : l'argent que l'autre y avait mis de côté est libéré.
-      if (list[at].shared && !next.shared) {
-        for (const [other, od] of Object.entries(data)) {
-          if (other !== pid && od.project_parts) {
-            od.project_parts = od.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
-          }
-        }
-      }
+      // Devenu Patrimoine : plus aucune part, chez personne ; plus commun :
+      // l'argent que l'autre y avait mis de côté est libéré.
+      if (next.kind === "net_worth") dropParts(pid, projectId, true);
+      else if (list[at].shared && !next.shared) dropParts(pid, projectId, false);
       list[at] = { ...next, status: list[at].status, done_at: list[at].done_at };
       return clone(list[at]);
     },
@@ -2014,11 +2060,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const d = profileData(pid);
       if (!(d.projects ?? []).some((p) => p.id === projectId)) throw projectNotFound(projectId);
       d.projects = d.projects!.filter((p) => p.id !== projectId);
-      for (const other of Object.values(data)) {
-        if (other.project_parts) {
-          other.project_parts = other.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
-        }
-      }
+      unpinOwn(d, projectId);
+      dropParts(pid, projectId, true);
       return true;
     },
     set_project_parts: ({ profileId, projectProfileId, projectId, parts }) => {
@@ -2029,6 +2072,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!project) throw projectNotFound(projectId);
       if (project.status !== "active") throw invalid("Projet terminé");
       if (projectProfileId !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      if (project.kind === "net_worth") throw invalid("Un objectif patrimoine n'a pas de parts");
       const unknown = stored.find((p) => !d.accounts.some((a) => a.id === p.account_id));
       if (unknown) throw new ApiError(404, `Compte introuvable : « ${unknown.account_id} »`);
       d.project_parts = [
@@ -2048,6 +2092,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           if (w.profile_id !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
           applyOp(w.profile_id, { kind: "withdrawal", account_id: w.account_id, date: request.date, amount: w.amount }, newId());
         }
+        unpinOwn(profileData(pid), projectId);
         Object.assign(project, { status: "done", done_at: request.date, modified_at: new Date().toISOString() });
         return project;
       }));
@@ -2057,6 +2102,21 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!Number.isFinite(amount) || value < 0) throw invalid("La réserve doit être positive ou nulle");
       profileData(profileId || current).project_reserve = value;
       return value;
+    },
+    set_pinned_project: ({ profileId, pin }) => {
+      const pid = profileId || current;
+      const d = profileData(pid);
+      if (pin === null) {
+        d.pinned_project = null;
+        return null;
+      }
+      const owner = pin.project_profile_id ?? pid;
+      const project = (data[owner]?.projects ?? []).find((p) => p.id === pin.project_id);
+      if (!project) throw projectNotFound(pin.project_id);
+      if (project.status !== "active") throw invalid("Projet terminé");
+      if (owner !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      d.pinned_project = { project_profile_id: owner === pid ? null : owner, project_id: pin.project_id };
+      return clone(d.pinned_project);
     },
     // --- abonnements de consommation (subscription_ops.rs)
     add_subscription: ({ profileId, subscription }) => {

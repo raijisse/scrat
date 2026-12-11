@@ -1,26 +1,97 @@
-import { useEffect, useState } from "react";
-import { invoke } from "../../invoke-adapter";
-import type { DashboardData, UltimateTarget } from "../../types";
-import { fmtPct } from "../../utils/format";
-import { Avatar, Callout, Card, CardHeader, EmptyState, Gauge, Money, Pct } from "../ui";
-import { goalDateLabel } from "./homeModel";
+import { joinNames } from "../../ScopeContext";
+import type { ProjectPlan } from "../../utils/projectPlan";
+import { kindOf, pinsOf, type ProjectLine } from "../../utils/projects";
+import { ProjectBody, ProjectFigure } from "../objectifs/ProjectRow";
+import type { useProjectsView } from "../objectifs/useProjectsView";
+import { Avatar, AvatarStack, Callout, Card, CardHeader, Money } from "../ui";
 import { SeeAllLink } from "./WatchCard";
 import "./GoalsCard.css";
 
 /**
- * « Objectifs long terme » : une barre par personne (en foyer, chacun son
- * objectif), puis la somme en encadré tant que le foyer n'a pas d'objectif
- * commun. L'édition et la projection sont sur /objectifs (« Projeter »).
+ * Le projet épinglé de chacun (spec §5.6) : profil, le sien ; foyer, celui de
+ * chaque membre. Un projet commun épinglé par les deux : une ligne. Les deux
+ * ont un projet Patrimoine personnel épinglé : « Ensemble », la somme d'aujourd'hui sur la somme des montants.
+ * Aucune épingle : pas de carte.
  */
 export interface GoalRow {
   id: string;
   name: string;
-  current: number;
-  /** undefined : pas encore lu ; null : aucun objectif défini. */
-  target: UltimateTarget | null | undefined;
+  /** undefined : pas encore lu (« … ») ; null : aucune épingle valide. */
+  line: ProjectLine | null | undefined;
+  /** null avec une ligne : pas de chiffre (données complètes, plan impossible). */
+  plan: ProjectPlan | null;
+}
+
+/** Un projet affiché : un projet commun épinglé par plusieurs n'apparaît qu'une fois. */
+export interface GoalGroup {
+  ids: string[];
+  names: string[];
+  /** undefined : « … ». */
+  line: ProjectLine | undefined;
+  plan: ProjectPlan | null;
+}
+
+type ProjectsViewResult = ReturnType<typeof useProjectsView>;
+
+/**
+ * Chaque personne, son projet épinglé (`data[pid].pinned_project`) résolu sur
+ * les lignes de la vue. Une épingle invalide (projet supprimé, terminé, de
+ * l'autre sans être commun) est ignorée. « … » seulement tant qu'un membre
+ * attendu n'est pas lu (`incomplete`) : données complètes, une épingle dont le
+ * titulaire n'est pas lu (hors du foyer) est ignorée (Review Focus 5), et une
+ * ligne sans plan garde son libellé, sans chiffre.
+ */
+export function pinnedGoalRows(
+  persons: { id: string; name: string }[],
+  v: Pick<ProjectsViewResult, "view" | "people" | "data" | "incomplete">,
+  plans: Record<string, ProjectPlan>,
+): GoalRow[] {
+  const pins = pinsOf(v.people);
+  return persons.map(({ id, name }): GoalRow => {
+    const none: GoalRow = { id, name, line: null, plan: null };
+    const unread: GoalRow = v.incomplete ? { id, name, line: undefined, plan: null } : none;
+    const pin = v.data[id]?.pinned_project;
+    if (!(id in v.data)) return unread;
+    if (!pin) return none;
+    if (!((pin.project_profile_id ?? id) in v.data)) return unread;
+    const key = pins[id];
+    const line = key ? v.view.projects.find((l) => l.key === key) : undefined;
+    if (!line) return none;
+    const plan = plans[key];
+    if (plan) return { id, name, line, plan };
+    return v.incomplete ? { id, name, line: undefined, plan: null } : { id, name, line, plan: null };
+  });
+}
+
+/** Une ligne par projet affiché ; les personnes sans épingle n'en ont pas. */
+export function goalGroups(rows: GoalRow[]): GoalGroup[] {
+  const out: GoalGroup[] = [];
+  for (const r of rows) {
+    if (r.line === null) continue;
+    const key = r.line?.key;
+    const same = key ? out.find((g) => g.line?.key === key) : undefined;
+    if (same) {
+      same.ids.push(r.id);
+      same.names.push(r.name);
+    } else out.push({ ids: [r.id], names: [r.name], line: r.line, plan: r.plan });
+  }
+  return out;
+}
+
+/** « Ensemble » : chacun son projet Patrimoine personnel épinglé : la somme d'aujourd'hui sur la somme des montants. */
+function jointOf(groups: GoalGroup[]): { now: number; amount: number } | null {
+  const wealth = groups.flatMap((g) =>
+    g.line && g.plan && kindOf(g.line.project) === "net_worth" && !g.line.project.shared && g.line.project.amount !== null
+      ? [{ plan: g.plan, amount: g.line.project.amount }]
+      : [],
+  );
+  if (wealth.length < 2) return null;
+  const amount = wealth.reduce((t, w) => t + w.amount, 0);
+  return { now: wealth.reduce((t, w) => t + w.plan.now, 0), amount };
 }
 
 interface Props {
+  /** Une par personne (pinnedGoalRows). */
   rows: GoalRow[];
   currency: string;
   isFoyer: boolean;
@@ -28,105 +99,60 @@ interface Props {
   className?: string;
 }
 
-function GoalLine({ row, rank, currency, showName }: { row: GoalRow; rank: number; currency: string; showName: boolean }) {
-  const t = row.target;
-  const pct = t && t.amount > 0 ? (row.current / t.amount) * 100 : null;
+function GoalItem({ group, rank, currency, showName }: { group: GoalGroup; rank: number; currency: string; showName: boolean }) {
+  const { line, plan, names } = group;
+  const label = line?.project.label;
   return (
     <li className="goal">
-      <div className="goal-top">
-        {showName && <Avatar name={row.name} size={22} variant={rank % 2 === 0 ? "solid" : "soft"} />}
-        <span className="goal-name">{showName ? row.name : "Ton objectif"}</span>
-        {pct !== null && <span className="goal-pct num">{fmtPct(pct, { decimals: 0 })}</span>}
-      </div>
-      {t ? (
-        <>
-          <Gauge value={pct ?? 0} size={8} label={`Objectif de ${row.name}`} className="goal-gauge" />
-          <div className="goal-meta">
-            <span>
-              <Money value={row.current} currency={currency} /> sur <Money value={t.amount} currency={currency} />
-            </span>
-            {goalDateLabel(t.target_date) && <span>{goalDateLabel(t.target_date)}</span>}
-          </div>
-        </>
+      {showName && (
+        <div className="goal-top">
+          {names.length > 1 ? (
+            <AvatarStack names={names} size={22} />
+          ) : (
+            <Avatar name={names[0]} size={22} variant={rank % 2 === 0 ? "solid" : "soft"} />
+          )}
+          <span className="goal-name">{joinNames(names)}</span>
+        </div>
+      )}
+      {!line ? (
+        <p className="goal-none">…</p>
       ) : (
-        <p className="goal-none">{t === null ? "Pas encore d'objectif long terme." : "…"}</p>
+        <>
+          <div className="goal-line">
+            <span className={showName ? "goal-label" : "goal-name"}>{label}</span>
+            {plan && (
+              <span className="goal-figure">
+                <ProjectFigure line={line} plan={plan} currency={currency} />
+              </span>
+            )}
+          </div>
+          <ProjectBody line={line} plan={plan} currency={currency} />
+        </>
       )}
     </li>
   );
 }
 
 export function GoalsCard({ rows, currency, isFoyer, phone, className }: Props) {
-  const defined = rows.filter((r): r is GoalRow & { target: UltimateTarget } => !!r.target && r.target.amount > 0);
-  const action = <SeeAllLink to="/objectifs">Projeter</SeeAllLink>;
-  const head = !phone && <CardHeader title="Objectifs long terme" action={action} />;
+  const groups = goalGroups(rows);
+  if (groups.length === 0) return null;
+  const joint = isFoyer ? jointOf(groups) : null;
   const cls = className ? `goals ${className}` : "goals";
-
-  if (rows.every((r) => r.target === null)) {
-    return (
-      <Card stretch={!phone} className={cls}>
-        {head}
-        <EmptyState
-          compact
-          icon="target"
-          title="Pas encore d'objectif long terme"
-          action={<SeeAllLink to="/objectifs">Définir un objectif</SeeAllLink>}
-        />
-      </Card>
-    );
-  }
-
-  const current = defined.reduce((t, r) => t + r.current, 0);
-  const target = defined.reduce((t, r) => t + r.target.amount, 0);
   return (
     <Card stretch={!phone} className={cls}>
-      {head}
+      {!phone && <CardHeader title="Projets" action={<SeeAllLink to="/objectifs">Tout voir</SeeAllLink>} />}
       <ul className="goals-list">
-        {rows.map((r, i) => (
-          <GoalLine key={r.id} row={r} rank={i} currency={currency} showName={isFoyer} />
+        {groups.map((g, i) => (
+          <GoalItem key={g.line?.key ?? g.ids[0]} group={g} rank={i} currency={currency} showName={isFoyer} />
         ))}
       </ul>
-      {isFoyer && defined.length > 1 && (
+      {joint && (
         <div className="goals-sum">
           <Callout>
-            Ensemble : <b><Money value={current} currency={currency} /></b> sur <b><Money value={target} currency={currency} /></b> ·{" "}
-            <Pct value={(current / target) * 100} decimals={0} />
+            Ensemble : <b><Money value={joint.now} currency={currency} compact /></b> / <Money value={joint.amount} currency={currency} compact />
           </Callout>
         </div>
       )}
     </Card>
   );
-}
-
-/** Objectifs déjà lus, par profil : l'accueil réaffiché ne relit qu'en fond. */
-const targetCache = new Map<string, UltimateTarget | null>();
-
-/**
- * En foyer, chaque déclarant a son objectif, mais les données fusionnées n'en
- * portent qu'un (celui du profil courant). On lit les autres profils avec la
- * commande existante get_all_data, une fois, puis en fond quand `refreshKey`
- * change (après une saisie).
- */
-export function useMemberTargets(
-  ids: string[],
-  known: Record<string, UltimateTarget | null>,
-  refreshKey: unknown,
-): Record<string, UltimateTarget | null | undefined> {
-  const key = ids.join("|");
-  const [, bump] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const missing = ids.filter((id) => !(id in known));
-    if (missing.length === 0) return;
-    void Promise.allSettled(
-      missing.map((id) => invoke<DashboardData>("get_all_data", { profileId: id }).then((d) => [id, d?.ultimate_target ?? null] as const)),
-    ).then((rs) => {
-      for (const r of rs) if (r.status === "fulfilled") targetCache.set(r.value[0], r.value[1]);
-      if (alive) bump((n) => n + 1);
-    });
-    return () => {
-      alive = false;
-    };
-    // `known` est recalculé à chaque rendu : la clé des ids et refreshKey suffisent.
-  }, [key, refreshKey]);
-  return Object.fromEntries(ids.map((id) => [id, id in known ? known[id] : targetCache.get(id)]));
 }

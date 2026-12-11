@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import type { Account } from "../../types";
 
 const data = {
-  accounts: [] as Account[], entries: [], allPositions: [], properties: [], ultimateTarget: null,
+  accounts: [] as Account[], entries: [], allPositions: [], properties: [], projects: [],
   profilesLoaded: true, loadedProfile: "alice", isCumul: false, createProfile: vi.fn(),
   profiles: [{ id: "alice", name: "Alice", color: "#fff" }], currentProfile: "alice", reload: vi.fn(),
 };

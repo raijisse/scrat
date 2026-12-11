@@ -1,0 +1,48 @@
+.ph {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ph p,
+.ph dl,
+.ph dd {
+  margin: 0;
+}
+.ph-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}
+.ph-fig,
+.ph-fig .num.num {
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
+}
+.ph-fig { color: var(--text-primary); }
+.ph-ok { color: var(--pos); }
+.ph-short { color: var(--neg); }
+.ph-range {
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.ph-range .num.num {
+  font-size: inherit;
+  color: inherit;
+}
+.ph-levers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-4);
+  margin-top: 4px;
+}
+.ph-levers div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-size: var(--fs-s);
+}
+.ph-levers dt { color: var(--text-secondary); }
+.ph-levers dd { color: var(--text-primary); }

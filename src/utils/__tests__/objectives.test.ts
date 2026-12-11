@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Account, DashboardData } from "../../types";
-import { annualObjectives, annualPace, goalModel, goalSentence, goalTone, paceTone, progressLabel } from "../objectives";
+import { annualObjectives, annualPace, goalStreams, paceTone, progressLabel } from "../objectives";
+import { monthsToTargetWithInterest } from "../projections";
 import { decompose } from "../growth";
 import { mergeProfiles } from "../mergeProfiles";
 import camilleJson from "./fixtures/camille.all.json";
@@ -167,35 +168,7 @@ describe("rythme de l'année (couleur de « +X / Y »)", () => {
   });
 });
 
-describe("goalSentence (calc09)", () => {
-  const now = new Date(2026, 10, 12);
-  it("une phrase : date d'atteinte, mode, et écart à l'échéance", () => {
-    expect(goalSentence({ paceMonths: 20, deadlineMonths: 45, rate: null, now }).text).toBe(
-      // L'échéance est affichée à côté de la phrase : pas redite entre parenthèses.
-      "Atteint vers juil. 2028 au rythme actuel, 2 ans 1 mois avant l'échéance.",
-    );
-    expect(goalSentence({ paceMonths: 60, deadlineMonths: 45, rate: 0.04, rateLabel: "4 %/an", now })).toEqual({
-      text: "Atteint vers nov. 2031 avec 4 %/an, 15 mois après l'échéance.",
-      tone: "late",
-    });
-    expect(goalSentence({ paceMonths: 20, deadlineMonths: null, rate: null, now }).text).toBe("Atteint vers juil. 2028 au rythme actuel.");
-  });
-
-  it("déjà atteint, ou hors d'atteinte", () => {
-    expect(goalSentence({ paceMonths: 0, deadlineMonths: 10, rate: null, now })).toEqual({ text: "Objectif atteint.", tone: "reached" });
-    expect(goalSentence({ paceMonths: null, deadlineMonths: null, rate: null, now }).tone).toBe("none");
-  });
-
-  it("sans le mode (page Objectifs : le taux est dans la ligne Hypothèses, juste dessous)", () => {
-    expect(goalSentence({ paceMonths: 20, deadlineMonths: 45, rate: 0.04, rateLabel: "4 %/an", now, how: false }).text).toBe(
-      "Atteint vers juil. 2028, 2 ans 1 mois avant l'échéance.",
-    );
-    expect(goalSentence({ paceMonths: 20, deadlineMonths: null, rate: null, now, how: false }).text).toBe("Atteint vers juil. 2028.");
-    expect(goalSentence({ paceMonths: null, deadlineMonths: 30, rate: null, now, how: false }).text).toBe("Hors d'atteinte d'ici mai 2029.");
-  });
-});
-
-describe("goalModel", () => {
+describe("goalStreams", () => {
   it("avec un taux, versements seuls (les gains passés feraient double emploi)", () => {
     const projection = {
       per_account: [{ account_id: "a", current_balance: 0, target: 0, monthly_avg_contribution: 1000, monthly_avg_gain: 500, estimated_target_date: null, on_track: true }],
@@ -206,34 +179,11 @@ describe("goalModel", () => {
       netWorth: { total: 40000, total_savings: 40000, total_equity: 0 },
       projection, properties: [], propertyUpdates: [], now: new Date(2026, 10, 12),
     };
-    const linear = goalModel({ ...base, rate: null });
-    expect(linear.paceMonths).toBe(40); // 60 000 / 1 500
-    expect(linear.pct).toBe(40);
-    expect(linear.deadlineMonths).toBe(45);
-    const compound = goalModel({ ...base, rate: 0.04 });
-    expect(compound.paceMonths!).toBeGreaterThan(40); // 1 000 €/mois + 4 %/an < 1 500 €/mois
-  });
-});
-
-describe("goalTone : la couleur de l'objectif long terme (même règle que l'année)", () => {
-  const projection = (monthly: number) => ({
-    per_account: [{ account_id: "a", current_balance: 0, target: 0, monthly_avg_contribution: monthly, monthly_avg_gain: 0, estimated_target_date: null, on_track: true }],
-    total_current: 0, total_target: 0, estimated_target_date: null,
-  });
-  const model = (monthly: number, target_date: string | null, total = 40000) =>
-    goalModel({
-      target: { amount: 100000, target_date }, netWorth: { total, total_savings: total, total_equity: 0 },
-      projection: projection(monthly), properties: [], propertyUpdates: [], rate: null, now: new Date(2026, 10, 12),
-    });
-  it("atteint avant l'échéance : vert ; il manquera ≤ 10 % du chemin à faire : ambre ; au-delà : rouge", () => {
-    // 45 mois jusqu'au 31/08/2030 ; 60 000 à faire.
-    expect(goalTone(model(1500, "2030-08-31"))).toBe("ok"); // 67 500 en 45 mois
-    expect(goalTone(model(1250, "2030-08-31"))).toBe("near"); // 56 250 : manque 3 750 ≤ 6 000
-    expect(goalTone(model(1000, "2030-08-31"))).toBe("far"); // 45 000 : manque 15 000
-  });
-  it("sans échéance : vert s'il est atteignable, rouge sinon ; déjà atteint : vert", () => {
-    expect(goalTone(model(500, null))).toBe("ok");
-    expect(goalTone(model(0, null))).toBe("far");
-    expect(goalTone(model(0, "2027-01-31", 120000))).toBe("ok");
+    const linear = goalStreams({ ...base, rate: null });
+    expect(linear.savingsMonthly).toBe(1500);
+    expect(monthsToTargetWithInterest(linear)).toBe(40); // 60 000 / 1 500
+    const compound = goalStreams({ ...base, rate: 0.04 });
+    expect(compound.savingsMonthly).toBe(1000);
+    expect(monthsToTargetWithInterest(compound)!).toBeGreaterThan(40); // 1 000 €/mois + 4 %/an < 1 500 €/mois
   });
 });

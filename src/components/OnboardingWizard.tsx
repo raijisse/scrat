@@ -1,10 +1,12 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import { ENVELOPE_LABELS } from "../utils";
 import { markOnboardingDone } from "../utils/onboarding";
+import { operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
 import { AmountInput, Button, Field, IconButton, Money } from "./ui";
+import type { Project, ProjectFields } from "../types";
 import { ScratMark } from "./shell/ShellIcon";
 import { HouseholdForm } from "./HouseholdModal";
 import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
@@ -26,7 +28,7 @@ interface Props {
  * Premier lancement, dans l'ordre : prénom (et conjoint·e) → premiers comptes
  * avec leur valeur actuelle → foyer fiscal (optionnel) → logement et prêt
  * (optionnel, après le foyer : ses membres en sont propriétaires) → objectif
- * (optionnel).
+ * (optionnel) : un projet Patrimoine épinglé.
  * La visite guidée vient APRÈS, sur les vraies données (OnboardingGate la
  * lance à la fin) : plus de visite sur des comptes d'exemple (ux-d09).
  */
@@ -40,6 +42,10 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
   const [objAmount, setObjAmount] = useState("");
   const [objDate, setObjDate] = useState("");
   const [busy, setBusy] = useState(false);
+  const [objError, setObjError] = useState<string | null>(null);
+  // L'objectif en cours d'écriture (double clic), et le projet déjà créé : refait, on n'épingle que lui.
+  const writing = useRef(false);
+  const createdId = useRef<string | null>(null);
 
   const index = STEPS.indexOf(step);
   const back = () => { if (index > 0) setStep(STEPS[index - 1]); };
@@ -72,13 +78,50 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
     await reload();
   };
 
+  /**
+   * L'objectif devient le projet Patrimoine épinglé de la personne (spec §5.6).
+   * Une écriture à la fois ; épingle refusée, le projet créé est gardé : le
+   * nouvel essai n'épingle que lui, sans en créer un second.
+   */
   const finishObjective = async () => {
+    if (writing.current) return;
     const amount = parseAmount(objAmount);
-    if (Number.isFinite(amount) && amount > 0) {
-      await invoke("set_ultimate_target", { amount, targetDate: objDate || null });
-      await reload();
+    if (!(Number.isFinite(amount) && amount > 0)) {
+      onDone();
+      return;
     }
-    onDone();
+    writing.current = true;
+    setBusy(true);
+    setObjError(null);
+    try {
+      if (!createdId.current) {
+        const project: ProjectFields = {
+          kind: "net_worth", label: "Objectif patrimoine", amount, month: objDate ? objDate.slice(0, 7) : null, shared: false,
+          keeps_value: true, notary_rate: null, loan: null, sale: null,
+        };
+        try {
+          createdId.current = (await invoke<Project>("add_project", { project })).id;
+        } catch (e) {
+          setObjError(operationError(e, "L'objectif n'a pas été enregistré. Réessaie."));
+          return;
+        }
+      }
+      try {
+        await invoke("set_pinned_project", { pin: { project_profile_id: null, project_id: createdId.current } });
+      } catch {
+        setObjError("Projet créé, pas mis en tête. Réessaie.");
+        return;
+      }
+      try {
+        await reload();
+      } catch {
+        // Écrit : une relecture en échec n'empêche pas de finir (l'accueil relit après).
+      }
+      onDone();
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
   };
 
   const foyerFormId = `${uid}-foyer`;
@@ -174,7 +217,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             className="ob-step"
             onSubmit={(e) => { e.preventDefault(); void finishObjective(); }}
           >
-            <h2 className="ob-title">Objectif long terme</h2>
+            <h2 className="ob-title">Objectif patrimoine</h2>
             <p className="ob-lead">Optionnel.</p>
             <div className="ob-row">
               <Field label="Montant visé" htmlFor={`${uid}-obj`}>
@@ -187,9 +230,10 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
                 <input id={`${uid}-date`} className="ui-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
               </Field>
             </div>
+            {objError && <p className="ui-field-error" role="alert">{objError}</p>}
             <div className="ob-actions">
-              <Button variant="secondary" size="lg" onClick={onDone}>Passer</Button>
-              <Button variant="primary" size="lg" type="submit">Terminer</Button>
+              <Button variant="secondary" size="lg" onClick={onDone} disabled={busy}>Passer</Button>
+              <Button variant="primary" size="lg" type="submit" disabled={busy}>Terminer</Button>
             </div>
           </form>
         )}

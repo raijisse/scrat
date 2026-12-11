@@ -48,7 +48,7 @@ beforeEach(() => {
       ...months("per", ["2026-03-03", "2026-06-03", "2026-09-03"], 200),
     ],
     allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], envelopeSummaries: [], operations: [], dividendsReceived: [],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 3000 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 3000 },
     plans: [], dueOccurrences: [],
     reload,
   };

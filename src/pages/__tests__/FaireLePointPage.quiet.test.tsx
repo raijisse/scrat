@@ -56,7 +56,7 @@ beforeEach(() => {
     envelopeSummaries: [{
       account_id: "sam:lep", envelope_type: "lep", label: "LEP", plafond: 10000, basis: "balance", basis_amount: 10300, remaining: 0, pct: 100, near_limit: true,
     }],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 37000 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 37000 },
     plans: [], dueOccurrences: [], households: [],
     reload: vi.fn().mockResolvedValue({}),
   };

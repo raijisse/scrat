@@ -321,15 +321,6 @@ export function addedEvents(
     });
 }
 
-// ─── Objectifs ───────────────────────────────────────────────────────────────
-
-/** « fin 2032 », ou « 30 juin 2032 ». */
-export function goalDateLabel(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  if (iso.slice(5) === "12-31") return `fin ${iso.slice(0, 4)}`;
-  return frenchDay(iso);
-}
-
 // ─── En-tête ─────────────────────────────────────────────────────────────────
 
 /** « Mardi 11 novembre 2026 » */

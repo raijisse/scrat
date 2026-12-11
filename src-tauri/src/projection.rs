@@ -362,6 +362,7 @@ mod tests {
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
             badges: HashMap::new(),
             ultimate_target: None,
+            pinned_project: None,
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: HashMap::new(),

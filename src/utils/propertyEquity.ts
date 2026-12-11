@@ -303,3 +303,24 @@ export function monthlyRepayments(
   while (out.length && Math.abs(out[out.length - 1]) < 1e-9) out.pop();
   return out;
 }
+
+/**
+ * Ce que rapporte la revente d'un bien, mois du calendrier par mois : `[0]` =
+ * aujourd'hui, `[k]` = fin du k-ième mois ; longueur `months + 1`. Quote-part
+ * comprise, jamais négatif. Même chemin immobilier que la courbe du patrimoine
+ * (valeur du dernier relevé tenue, CRD de l'échéancier ou pente des relevés).
+ * Bien inconnu : des zéros.
+ */
+export function resaleCurve(data: EquityData, propertyId: string, months: number, today = todayLocalIso()): number[] {
+  const p = propertyOf(data, propertyId);
+  const out: number[] = new Array(months + 1).fill(0);
+  if (!p) return out;
+  let acc = p.share * netOf(currentOf(data, propertyId, today));
+  out[0] = Math.max(0, acc);
+  const repaid = monthlyRepayments({ ...data, properties: [p] }, today, months, true);
+  for (let k = 1; k <= months; k++) {
+    acc += repaid[k - 1] ?? 0;
+    out[k] = Math.max(0, acc);
+  }
+  return out;
+}

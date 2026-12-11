@@ -9,7 +9,6 @@ import {
   breakdownSub,
   classRows,
   envelopeRows,
-  goalDateLabel,
   heroPeriodLabel,
   homeWindow,
   listNames,
@@ -192,10 +191,5 @@ describe("petits formats", () => {
   it("listNames coupe au-delà de trois noms", () => {
     expect(listNames(["A", "B"])).toBe("A, B");
     expect(listNames(["A", "B", "C", "D"])).toBe("A, B et 2 autres");
-  });
-  it("goalDateLabel", () => {
-    expect(goalDateLabel("2032-12-31")).toBe("fin 2032");
-    expect(goalDateLabel("2032-06-30")).toBe("30 juin 2032");
-    expect(goalDateLabel(null)).toBeNull();
   });
 });

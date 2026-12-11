@@ -7,14 +7,14 @@ import { isIOS } from "../platform";
 
 /** First-run gate.
  *  - Fresh install (no profile at all) → the wizard, which asks for a first name.
- *  - A blank profile (no account, entry, position, property nor objective)
+ *  - A blank profile (no account, entry, position, property nor project)
  *    whose onboarding is not done on this device → the wizard.
  *  - Otherwise → nothing.
  *  Once opened, the wizard stays mounted until it is finished, even while the
  *  data reloads underneath (profile creation, accounts added). */
 export function OnboardingGate() {
   const {
-    accounts, entries, allPositions, properties, ultimateTarget,
+    accounts, entries, allPositions, properties, projects,
     profiles, profilesLoaded, currentProfile, loadedProfile, isCumul, reload,
   } = useAppData();
   const tour = useTour();
@@ -25,7 +25,7 @@ export function OnboardingGate() {
     && loadedProfile === currentProfile
     && !isCumul
     && !isOnboardingDone(currentProfile)
-    && isBlankProfile(accounts, entries, allPositions, ultimateTarget, properties);
+    && isBlankProfile(accounts, entries, allPositions, projects, properties);
   // iOS thin-client : les données viennent du serveur, pas d'onboarding local.
   const shouldOpen = !isIOS && (noProfile || blankLoaded);
 

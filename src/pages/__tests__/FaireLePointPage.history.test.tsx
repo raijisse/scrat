@@ -49,7 +49,7 @@ beforeEach(async () => {
       { id: "2", account_id: "ldds", date: "2026-10-03", balance: 300, contribution: 0 },
     ],
     allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], envelopeSummaries: [],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 1300 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 1300 },
     reload,
   };
 });

@@ -1,10 +1,16 @@
 import type { WriteProfile } from "../../ScopeContext";
-import { ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
+import type { ProjectPlan } from "../../utils/projectPlan";
+import { kindOf, ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
 import { Button, Card, CardHeader, Gauge, Money } from "../ui";
+import { ProjectBody, ProjectFigure } from "./ProjectRow";
 import "./ProjectsCard.css";
 
 interface Props {
   view: ProjectsView;
+  /** Plan des lignes du second moteur, par clé ; absent tant que les données de l'autre ne sont pas lues. */
+  plans?: Record<string, ProjectPlan>;
+  /** Ouvre la page d'un projet (Immobilier, Patrimoine, épinglé). */
+  onOpen?: (l: ProjectLine) => void;
   /** Personne de la vue perso (sa part d'un projet commun). */
   selfId: string;
   isFoyer: boolean;
@@ -20,11 +26,12 @@ interface Props {
 
 /**
  * Objectifs, 3e bloc : les projets en cours, du plus proche au plus lointain.
- * Chacun : ce qui est de côté sur le montant, la date atteinte au rythme
- * choisi, et le €/mois qui tient la date s'il est en retard. La vue foyer
- * se lit seulement.
+ * Chacun : ce qui est de côté sur le montant, la barre, le €/mois et la date.
+ * Immobilier, Patrimoine et projet épinglé suivent le plan du second moteur
+ * (le €/mois qui tient la date) ; les autres, leur rythme et leur retard.
+ * La vue foyer se lit seulement.
  */
-export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
+export function ProjectsCard({ view, plans = {}, onOpen, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
   const empty = view.projects.length === 0;
   // La réserve se règle même sans projet ; en lecture, seulement si elle existe.
   const reserveNode = write.canWrite ? (
@@ -42,7 +49,7 @@ export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onE
       {!empty && (
         <ul className="projects-rows" aria-label="Projets en cours">
           {view.projects.map((l) => (
-            <Row key={l.key} l={l} selfId={selfId} isFoyer={isFoyer} canWrite={write.canWrite} onEdit={onEdit} onDone={onDone} currency={currency} />
+            <Row key={l.key} l={l} plan={plans[l.key]} onOpen={onOpen} selfId={selfId} isFoyer={isFoyer} canWrite={write.canWrite} onEdit={onEdit} onDone={onDone} currency={currency} />
           ))}
         </ul>
       )}
@@ -57,8 +64,10 @@ export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onE
   );
 }
 
-function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
+function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
   l: ProjectLine;
+  plan?: ProjectPlan;
+  onOpen?: (l: ProjectLine) => void;
   selfId: string;
   isFoyer: boolean;
   canWrite: boolean;
@@ -67,7 +76,35 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
   currency?: string;
 }) {
   const { project } = l;
-  const pct = project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
+  const done = l.due && canWrite && <DoneButton onClick={() => onDone(l.key)} />;
+  const share = !isFoyer && project.shared && kindOf(project) === "other" && (
+    <p className="projects-row-share">
+      Ta part <Money value={l.byPerson[selfId] ?? 0} currency={currency} />
+    </p>
+  );
+  // Immobilier, Patrimoine ou épinglé : le plan dit l'avancée et le €/mois ; le verdict reste sur la page.
+  if (kindOf(project) !== "other" || l.pinned) {
+    return (
+      <li className="projects-row">
+        <div className="projects-row-top">
+          {onOpen || canWrite ? (
+            <button type="button" className="projects-row-label projects-row-edit" onClick={() => (onOpen ? onOpen(l) : onEdit(l.key))}>
+              {project.label}
+            </button>
+          ) : (
+            <span className="projects-row-label">{project.label}</span>
+          )}
+          <span className="projects-row-fig">
+            <ProjectFigure line={l} plan={plan} currency={currency} />
+          </span>
+        </div>
+        <ProjectBody line={l} plan={plan} currency={currency} />
+        {share}
+        {done}
+      </li>
+    );
+  }
+  const pct = project.amount !== null && project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
   return (
     <li className="projects-row">
       <div className="projects-row-top">
@@ -80,9 +117,11 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
         )}
         <span className="projects-row-fig">
           <Money value={l.saved} currency={currency} bare />
-          <span className="projects-row-of">
-            {" "}/ <Money value={project.amount} currency={currency} />
-          </span>
+          {project.amount !== null && (
+            <span className="projects-row-of">
+              {" "}/ <Money value={project.amount} currency={currency} />
+            </span>
+          )}
         </span>
       </div>
       <Gauge value={pct} size={8} label={project.label} />
@@ -95,18 +134,19 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
           <Money value={l.needed} currency={currency} />/mois pour {ymLabel(project.month)}
         </p>
       )}
-      {!isFoyer && project.shared && (
-        <p className="projects-row-share">
-          Ta part <Money value={l.byPerson[selfId] ?? 0} currency={currency} />
-        </p>
-      )}
-      {l.due && canWrite && (
-        <div className="projects-row-done">
-          <Button variant="primary" onClick={() => onDone(l.key)}>
-            C'est fait ?
-          </Button>
-        </div>
-      )}
+      {share}
+      {done}
     </li>
+  );
+}
+
+/** « C'est fait ? » d'une ligne à sa date. */
+function DoneButton({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="projects-row-done">
+      <Button variant="primary" onClick={onClick}>
+        C'est fait ?
+      </Button>
+    </div>
   );
 }

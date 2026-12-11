@@ -3,7 +3,9 @@
 //! réserve de précaution du profil. Seul « Dépensé » touche aux comptes, par
 //! un retrait par compte.
 
-use super::model::{validate_profile_id, Project, ProjectPart, ProjectStatus, StorageError};
+use super::model::{
+    validate_profile_id, LoanTerms, Project, ProjectKind, ProjectPart, ProjectPin, ProjectStatus, PropertyRef, StorageError,
+};
 use super::operations::{apply_op, Op};
 use super::store::{write_with, Store, Uow};
 use chrono::{NaiveDate, Utc};
@@ -15,7 +17,9 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProjectFields {
     pub label: String,
-    pub amount: f64,
+    /// Prix ou montant visé ; absent : seulement pour un bien avec une date.
+    #[serde(default)]
+    pub amount: Option<f64>,
     /// « AAAA-MM » ; absent ou `null` : sans date.
     #[serde(default)]
     pub month: Option<String>,
@@ -24,7 +28,20 @@ pub struct ProjectFields {
     /// L'argent est conservé par défaut (spec §5.7).
     #[serde(default = "kept")]
     pub keeps_value: bool,
+    #[serde(default)]
+    pub kind: ProjectKind,
+    #[serde(default)]
+    pub notary_rate: Option<f64>,
+    #[serde(default)]
+    pub loan: Option<LoanTerms>,
+    #[serde(default)]
+    pub sale: Option<PropertyRef>,
 }
+
+/// Frais de notaire par défaut d'un projet de bien.
+const DEFAULT_NOTARY_RATE: f64 = 0.075;
+const LOAN_MONTHS_MAX: u32 = 420;
+const RATE_MAX: f64 = 0.2;
 
 fn kept() -> bool {
     true
@@ -81,6 +98,37 @@ fn cents(x: f64) -> Option<f64> {
     x.is_finite().then(|| (x * 100.0).round() / 100.0)
 }
 
+/// Crédit : durée 1 à 420 mois, taux 0 à 20 %, exactement un de la
+/// mensualité / du montant emprunté, positif.
+fn valid_loan(l: &LoanTerms) -> Result<LoanTerms, StorageError> {
+    if !(1..=LOAN_MONTHS_MAX).contains(&l.months) {
+        return Err(invalid("Durée du crédit : 1 à 420 mois"));
+    }
+    if !l.rate.is_finite() || !(0.0..=RATE_MAX).contains(&l.rate) {
+        return Err(invalid("Taux du crédit : entre 0 et 20 %"));
+    }
+    let positive = |x: Option<f64>| x.map(|v| cents(v).filter(|v| *v > 0.0).ok_or_else(|| invalid("Mensualité ou montant emprunté : positif"))).transpose();
+    match (l.payment, l.principal) {
+        (Some(_), None) | (None, Some(_)) => {}
+        _ => return Err(invalid("Crédit : la mensualité ou le montant emprunté, pas les deux")),
+    }
+    Ok(LoanTerms { rate: l.rate, months: l.months, payment: positive(l.payment)?, principal: positive(l.principal)? })
+}
+
+/// La revente vise un bien du profil indiqué.
+fn check_sale(uow: &mut Uow<'_>, sale: &Option<PropertyRef>) -> Result<(), StorageError> {
+    if let Some(s) = sale {
+        let owned = validate_profile_id(&s.profile_id)
+            .and_then(|_| uow.data(&s.profile_id))
+            .map(|d| d.properties.iter().any(|p| p.id == s.property_id && p.share > 0.0))
+            .unwrap_or(false);
+        if !owned {
+            return Err(invalid("Bien à vendre introuvable"));
+        }
+    }
+    Ok(())
+}
+
 /// Le projet tel qu'il sera enregistré.
 fn project_from(fields: &ProjectFields, id: &str) -> Result<Project, StorageError> {
     let label = fields.label.trim();
@@ -90,14 +138,47 @@ fn project_from(fields: &ProjectFields, id: &str) -> Result<Project, StorageErro
     if label.chars().count() > LABEL_MAX || label.chars().any(char::is_control) {
         return Err(invalid("Nom du projet trop long ou illisible"));
     }
-    let amount = cents(fields.amount).filter(|a| *a > 0.0).ok_or_else(|| invalid("Le montant doit être positif"))?;
+    let amount = match fields.amount {
+        Some(a) => Some(cents(a).filter(|a| *a > 0.0).ok_or_else(|| invalid("Le montant doit être positif"))?),
+        None => None,
+    };
     if fields.month.as_deref().is_some_and(|m| !valid_month(m)) {
         return Err(invalid("Mois du projet : AAAA-MM"));
     }
+    let loan = fields.loan.as_ref().map(valid_loan).transpose()?;
+    let notary_rate = match fields.kind {
+        ProjectKind::Property => {
+            if amount.is_none() && fields.month.is_none() {
+                return Err(invalid("Un bien demande un prix ou une date"));
+            }
+            let rate = fields.notary_rate.unwrap_or(DEFAULT_NOTARY_RATE);
+            if !(0.0..=RATE_MAX).contains(&rate) {
+                return Err(invalid("Frais de notaire : entre 0 et 20 %"));
+            }
+            Some(rate)
+        }
+        ProjectKind::Other | ProjectKind::NetWorth => {
+            if amount.is_none() {
+                return Err(invalid("Le montant doit être positif"));
+            }
+            if fields.notary_rate.is_some() {
+                return Err(invalid("Frais de notaire : réservés aux biens"));
+            }
+            if fields.loan.is_some() || fields.sale.is_some() {
+                return Err(invalid("Crédit et revente : réservés aux biens"));
+            }
+            None
+        }
+    };
+    let sale = fields.sale.clone();
     Ok(Project {
         id: id.to_string(),
         label: label.to_string(),
         amount,
+        kind: fields.kind,
+        notary_rate,
+        loan,
+        sale,
         month: fields.month.clone(),
         shared: fields.shared,
         keeps_value: fields.keeps_value,
@@ -112,6 +193,7 @@ pub fn add_project(store: &dyn Store, profile: &str, fields: ProjectFields) -> R
     validate_profile_id(profile)?;
     let project = project_from(&fields, &Uuid::new_v4().to_string())?;
     write_with(store, |uow| {
+        check_sale(uow, &project.sale)?;
         uow.data_mut(profile)?.projects.push(project.clone());
         Ok(project)
     })
@@ -124,13 +206,19 @@ pub fn update_project(store: &dyn Store, profile: &str, id: &str, fields: Projec
     validate_profile_id(profile)?;
     let mut project = project_from(&fields, id)?;
     write_with(store, |uow| {
+        if !uow.data(profile)?.projects.iter().any(|p| p.id == id) {
+            return Err(not_found(id));
+        }
+        check_sale(uow, &project.sale)?;
         let data = uow.data_mut(profile)?;
         let at = data.projects.iter().position(|p| p.id == id).ok_or_else(|| not_found(id))?;
         let unshared = data.projects[at].shared && !project.shared;
         project.status = data.projects[at].status;
         project.done_at = data.projects[at].done_at;
         data.projects[at] = project.clone();
-        if unshared {
+        if project.kind == ProjectKind::NetWorth {
+            drop_parts(uow, profile, id, true)?;
+        } else if unshared {
             drop_parts(uow, profile, id, false)?;
         }
         Ok(project)
@@ -150,6 +238,15 @@ fn drop_parts(uow: &mut Uow<'_>, profile: &str, id: &str, owner_too: bool) -> Re
     Ok(())
 }
 
+/// Lâche l'épingle du profil si elle vise son propre projet `id`.
+fn unpin_own(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(), StorageError> {
+    let data = uow.data_mut(profile)?;
+    if data.pinned_project.as_ref().is_some_and(|p| p.project_profile_id.is_none() && p.project_id == id) {
+        data.pinned_project = None;
+    }
+    Ok(())
+}
+
 /// Retire un projet (abandonné, ou saisi par erreur), et, dans chaque
 /// profil, l'argent mis de côté pour lui.
 pub fn delete_project(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
@@ -159,6 +256,7 @@ pub fn delete_project(store: &dyn Store, profile: &str, id: &str) -> Result<(), 
             return Err(not_found(id));
         }
         uow.data_mut(profile)?.projects.retain(|p| p.id != id);
+        unpin_own(uow, profile, id)?;
         drop_parts(uow, profile, id, true)
     })
 }
@@ -210,6 +308,9 @@ pub fn set_project_parts(
         if project_profile != profile && !project.shared {
             return Err(invalid("Projet personnel d'un autre profil"));
         }
+        if project.kind == ProjectKind::NetWorth {
+            return Err(invalid("Un objectif patrimoine n'a pas de parts"));
+        }
         let data = uow.data_mut(profile)?;
         if let Some(p) = stored.iter().find(|p| !data.accounts.iter().any(|a| a.id == p.account_id)) {
             return Err(StorageError::NotFound(format!("Compte introuvable : « {} »", p.account_id)));
@@ -256,7 +357,40 @@ pub fn finish_project(
         p.status = ProjectStatus::Done;
         p.done_at = Some(req.date);
         p.modified_at = now;
-        Ok(p.clone())
+        let done = p.clone();
+        unpin_own(uow, profile, id)?;
+        Ok(done)
+    })
+}
+
+/// Épingle un projet sur l'Accueil du profil (`None` : aucun). Le projet doit
+/// être en cours chez son titulaire, et commun s'il est à l'autre profil.
+/// Une épingle qui nomme le profil lui-même vise son propre projet. Rend
+/// l'épingle enregistrée.
+pub fn set_pinned_project(store: &dyn Store, profile: &str, pin: Option<ProjectPin>) -> Result<Option<ProjectPin>, StorageError> {
+    validate_profile_id(profile)?;
+    let pin = pin.map(|p| ProjectPin {
+        project_profile_id: p.project_profile_id.filter(|id| id != profile),
+        project_id: p.project_id,
+    });
+    if let Some(Some(owner)) = pin.as_ref().map(|p| &p.project_profile_id) {
+        validate_profile_id(owner)?;
+    }
+    write_with(store, |uow| {
+        if let Some(p) = &pin {
+            let owner = p.project_profile_id.as_deref().unwrap_or(profile);
+            let project = uow.data(owner)?.projects.iter().find(|x| x.id == p.project_id).cloned().ok_or_else(|| not_found(&p.project_id))?;
+            if project.status != ProjectStatus::Active {
+                return Err(invalid("Projet terminé"));
+            }
+            if owner != profile && !project.shared {
+                return Err(invalid("Projet personnel d'un autre profil"));
+            }
+        }
+        let data = uow.data_mut(profile)?;
+        data.pinned_project = pin.clone();
+        data.modified_at = Utc::now();
+        Ok(pin)
     })
 }
 
@@ -277,7 +411,7 @@ pub fn set_project_reserve(store: &dyn Store, profile: &str, amount: f64) -> Res
 mod tests {
     use super::*;
     use crate::storage::contract::{Harness, JsonHarness};
-    use crate::storage::model::{epoch, Account, AppData, EnvelopeType, Profile};
+    use crate::storage::model::{epoch, Account, AppData, EnvelopeType, Profile, Property};
     use crate::storage::ops;
     use chrono::NaiveDate;
     use std::collections::HashMap;
@@ -316,7 +450,17 @@ mod tests {
     }
 
     fn fields(label: &str, amount: f64, month: &str) -> ProjectFields {
-        ProjectFields { label: label.into(), amount, month: Some(month.into()), shared: false, keeps_value: false }
+        ProjectFields {
+            label: label.into(),
+            amount: Some(amount),
+            month: Some(month.into()),
+            shared: false,
+            keeps_value: false,
+            kind: ProjectKind::Other,
+            notary_rate: None,
+            loan: None,
+            sale: None,
+        }
     }
 
     fn shared(label: &str) -> ProjectFields {
@@ -499,7 +643,7 @@ mod tests {
         let s = h.store();
         setup(s);
         let car = add_project(s, "regis", fields("  Voiture ", 15_000.004, "2027-09")).unwrap();
-        assert_eq!((car.label.as_str(), car.amount, car.month.as_deref().unwrap()), ("Voiture", 15_000.0, "2027-09"));
+        assert_eq!((car.label.as_str(), car.amount.unwrap(), car.month.as_deref().unwrap()), ("Voiture", 15_000.0, "2027-09"));
         let home = add_project(
             s,
             "regis",
@@ -590,6 +734,225 @@ mod tests {
         assert_eq!(parts_of(s, "eva"), [(trip.id.clone(), "ldds".into(), 200.0, 0.0)]);
     }
 
+    fn property(amount: Option<f64>, month: Option<&str>) -> ProjectFields {
+        ProjectFields { amount, month: month.map(Into::into), kind: ProjectKind::Property, ..fields("Maison", 1.0, "2030-01") }
+    }
+
+    fn loan(rate: f64, months: u32, payment: Option<f64>, principal: Option<f64>) -> LoanTerms {
+        LoanTerms { rate, months, payment, principal }
+    }
+
+    fn refused(s: &dyn Store, f: ProjectFields, what: &str) {
+        assert!(matches!(add_project(s, "regis", f), Err(StorageError::Invalid(_))), "{what}");
+    }
+
+    fn other_requires_amount_and_no_funding(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = h.fingerprint();
+        refused(s, ProjectFields { amount: None, ..fields("A", 1.0, "2030-01") }, "sans montant");
+        refused(s, ProjectFields { loan: Some(loan(0.04, 240, Some(900.0), None)), ..fields("A", 1.0, "2030-01") }, "crédit");
+        refused(s, ProjectFields { notary_rate: Some(0.05), ..fields("A", 1.0, "2030-01") }, "frais de notaire");
+        refused(
+            s,
+            ProjectFields { sale: Some(PropertyRef { profile_id: "regis".into(), property_id: "m".into() }), ..fields("A", 1.0, "2030-01") },
+            "revente",
+        );
+        assert_eq!(h.fingerprint(), before, "aucune écriture");
+    }
+
+    fn property_needs_price_or_month(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        refused(s, property(None, None), "ni prix ni mois");
+        let p = add_project(s, "regis", property(None, Some("2031-05"))).unwrap();
+        assert_eq!((p.amount, p.notary_rate, p.kind), (None, Some(0.075), ProjectKind::Property));
+        let q = add_project(s, "regis", ProjectFields { notary_rate: Some(0.02), ..property(Some(300_000.0), None) }).unwrap();
+        assert_eq!((q.amount, q.notary_rate, q.month), (Some(300_000.0), Some(0.02), None));
+        refused(s, ProjectFields { notary_rate: Some(-0.01), ..property(Some(1.0), None) }, "frais négatifs");
+        refused(s, ProjectFields { notary_rate: Some(0.3), ..property(Some(1.0), None) }, "frais > 20 %");
+        refused(s, property(Some(0.0), None), "prix nul");
+        assert_eq!(s.load_data("regis").unwrap().projects.len(), 2);
+    }
+
+    fn loan_terms_are_checked(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let with = |l: LoanTerms| ProjectFields { loan: Some(l), ..property(Some(300_000.0), None) };
+        let ok = add_project(s, "regis", with(loan(0.04, 240, Some(1_500.0), None))).unwrap();
+        assert_eq!(ok.loan, Some(loan(0.04, 240, Some(1_500.0), None)));
+        add_project(s, "regis", with(loan(0.0, 420, None, Some(250_000.0)))).unwrap();
+        add_project(s, "regis", with(loan(0.2, 1, None, Some(1.0)))).unwrap();
+        for (what, l) in [
+            ("mensualité et montant", loan(0.04, 240, Some(1_500.0), Some(250_000.0))),
+            ("ni l'un ni l'autre", loan(0.04, 240, None, None)),
+            ("0 mois", loan(0.04, 0, Some(1_500.0), None)),
+            ("421 mois", loan(0.04, 421, Some(1_500.0), None)),
+            ("taux négatif", loan(-0.01, 240, Some(1_500.0), None)),
+            ("taux > 20 %", loan(0.21, 240, Some(1_500.0), None)),
+            ("taux NaN", loan(f64::NAN, 240, Some(1_500.0), None)),
+            ("mensualité nulle", loan(0.04, 240, Some(0.0), None)),
+            ("montant négatif", loan(0.04, 240, None, Some(-5.0))),
+        ] {
+            refused(s, with(l), what);
+        }
+        assert_eq!(s.load_data("regis").unwrap().projects.len(), 3);
+    }
+
+    fn net_worth_refuses_funding(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let nw = ProjectFields { kind: ProjectKind::NetWorth, ..fields("Objectif patrimoine", 1_000_000.0, "2040-01") };
+        let p = add_project(s, "regis", nw.clone()).unwrap();
+        assert_eq!((p.kind, p.notary_rate), (ProjectKind::NetWorth, None));
+        refused(s, ProjectFields { amount: None, ..nw.clone() }, "sans montant");
+        refused(s, ProjectFields { loan: Some(loan(0.04, 240, Some(900.0), None)), ..nw.clone() }, "crédit");
+        refused(
+            s,
+            ProjectFields { sale: Some(PropertyRef { profile_id: "regis".into(), property_id: "m".into() }), ..nw },
+            "revente",
+        );
+        assert!(matches!(
+            set_project_parts(s, "regis", "regis", &p.id, vec![part("livret-a", 100.0, "2026-11", 0.0)]),
+            Err(StorageError::Invalid(_))
+        ), "pas de parts");
+        assert!(s.load_data("regis").unwrap().project_parts.is_empty());
+    }
+
+    fn sale_must_target_an_owned_property(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut d = s.load_data("eva").unwrap();
+        d.properties.push(Property {
+            id: "appart".into(),
+            label: "Appart".into(),
+            purchase_price: 200_000.0,
+            share: 1.0,
+            modified_at: epoch(),
+            purchase_date: None,
+            usage: None,
+        });
+        ops::replace_data(s, "eva", d).unwrap();
+        let sale = |profile: &str, id: &str| ProjectFields {
+            sale: Some(PropertyRef { profile_id: profile.into(), property_id: id.into() }),
+            ..property(Some(400_000.0), None)
+        };
+        let p = add_project(s, "regis", sale("eva", "appart")).unwrap();
+        assert_eq!(p.sale, Some(PropertyRef { profile_id: "eva".into(), property_id: "appart".into() }));
+        refused(s, sale("regis", "appart"), "bien d'un autre profil");
+        refused(s, sale("eva", "zzz"), "bien inconnu");
+        assert!(matches!(update_project(s, "regis", &p.id, sale("eva", "zzz")), Err(StorageError::Invalid(_))));
+        assert_eq!(s.load_data("regis").unwrap().projects[0], p);
+    }
+
+    fn pin(owner: Option<&str>, id: &str) -> Option<ProjectPin> {
+        Some(ProjectPin { project_profile_id: owner.map(Into::into), project_id: id.into() })
+    }
+
+    fn pin_own_active_project(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        assert_eq!(set_pinned_project(s, "regis", pin(None, &p.id)).unwrap(), pin(None, &p.id));
+        assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(None, &p.id));
+        // Son propre id épelé : normalisé.
+        assert_eq!(set_pinned_project(s, "regis", pin(Some("regis"), &p.id)).unwrap(), pin(None, &p.id));
+        assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(None, &p.id));
+    }
+
+    fn pin_refuses_done_or_missing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        let q = add_project(s, "regis", fields("Vélo", 1_000.0, "2027-09")).unwrap();
+        finish_project(s, "regis", &q.id, kept(day(2026, 12, 1)), day(2026, 12, 3)).unwrap();
+        set_pinned_project(s, "regis", pin(None, &p.id)).unwrap();
+        let before = h.fingerprint();
+        assert!(matches!(set_pinned_project(s, "regis", pin(None, &q.id)), Err(StorageError::Invalid(_))));
+        assert!(matches!(set_pinned_project(s, "regis", pin(None, "zzz")), Err(StorageError::NotFound(_))));
+        assert!(matches!(set_pinned_project(s, "regis", pin(Some("zoe"), &p.id)), Err(StorageError::NotFound(_))));
+        assert!(matches!(set_pinned_project(s, "regis", pin(Some("../x"), &p.id)), Err(StorageError::InvalidProfile(_))));
+        assert_eq!(h.fingerprint(), before, "l'épingle d'avant reste");
+    }
+
+    fn pin_other_requires_shared(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let common = add_project(s, "eva", shared("Cuisine")).unwrap();
+        let mine = add_project(s, "eva", fields("Montre", 500.0, "2027-01")).unwrap();
+        assert_eq!(set_pinned_project(s, "regis", pin(Some("eva"), &common.id)).unwrap(), pin(Some("eva"), &common.id));
+        assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(Some("eva"), &common.id));
+        assert!(matches!(set_pinned_project(s, "regis", pin(Some("eva"), &mine.id)), Err(StorageError::Invalid(_))));
+        assert!(s.load_data("eva").unwrap().pinned_project.is_none(), "l'épingle est celle du profil qui écrit");
+    }
+
+    fn pin_none_clears(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        set_pinned_project(s, "regis", pin(None, &p.id)).unwrap();
+        assert_eq!(set_pinned_project(s, "regis", None).unwrap(), None);
+        assert!(s.load_data("regis").unwrap().pinned_project.is_none());
+    }
+
+    fn delete_and_finish_clear_own_pin(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let a = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        let b = add_project(s, "regis", fields("Vélo", 1_000.0, "2027-09")).unwrap();
+        let theirs = add_project(s, "eva", shared("Cuisine")).unwrap();
+        set_pinned_project(s, "regis", pin(None, &a.id)).unwrap();
+        delete_project(s, "regis", &b.id).unwrap();
+        assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(None, &a.id), "un autre projet ne la lâche pas");
+        finish_project(s, "regis", &a.id, kept(day(2026, 12, 1)), day(2026, 12, 3)).unwrap();
+        assert!(s.load_data("regis").unwrap().pinned_project.is_none());
+        let c = add_project(s, "regis", fields("Piano", 2_000.0, "2027-09")).unwrap();
+        set_pinned_project(s, "regis", pin(None, &c.id)).unwrap();
+        delete_project(s, "regis", &c.id).unwrap();
+        assert!(s.load_data("regis").unwrap().pinned_project.is_none());
+        // L'épingle vers l'autre profil n'est pas nettoyée à l'écriture.
+        set_pinned_project(s, "regis", pin(Some("eva"), &theirs.id)).unwrap();
+        delete_project(s, "eva", &theirs.id).unwrap();
+        assert_eq!(s.load_data("regis").unwrap().pinned_project, pin(Some("eva"), &theirs.id));
+    }
+
+    fn updates_are_validated_like_creations(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", fields("Voiture", 15_000.0, "2027-09")).unwrap();
+        let e = update_project(s, "regis", &p.id, property(Some(300_000.0), None)).unwrap();
+        assert_eq!((e.kind, e.notary_rate), (ProjectKind::Property, Some(0.075)));
+        let before = h.fingerprint();
+        let bad = ProjectFields { loan: Some(loan(0.04, 421, Some(900.0), None)), ..property(Some(300_000.0), None) };
+        assert!(matches!(update_project(s, "regis", &p.id, bad), Err(StorageError::Invalid(_))));
+        assert_eq!(h.fingerprint(), before);
+    }
+
+    fn turning_a_project_into_net_worth_drops_its_parts_everywhere(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let p = add_project(s, "regis", shared("Cuisine")).unwrap();
+        set_project_parts(s, "regis", "regis", &p.id, vec![part("livret-a", 100.0, "2026-11", 0.0)]).unwrap();
+        set_project_parts(s, "eva", "regis", &p.id, vec![part("livret-a", 100.0, "2026-11", 0.0)]).unwrap();
+        update_project(s, "regis", &p.id, ProjectFields { kind: ProjectKind::NetWorth, ..shared("Cuisine") }).unwrap();
+        assert!(parts_of(s, "regis").is_empty() && parts_of(s, "eva").is_empty());
+    }
+
+    fn sale_needs_a_known_profile_and_a_share(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut d = s.load_data("regis").unwrap();
+        d.properties.push(Property { id: "vide".into(), label: "Vide".into(), purchase_price: 1.0, share: 0.0, modified_at: epoch(), purchase_date: None, usage: None });
+        ops::replace_data(s, "regis", d).unwrap();
+        let sale = |profile: &str| ProjectFields {
+            sale: Some(PropertyRef { profile_id: profile.into(), property_id: "vide".into() }),
+            ..property(Some(1.0), None)
+        };
+        refused(s, sale("regis"), "part nulle");
+        refused(s, sale("zoe"), "profil inconnu");
+        refused(s, sale("../x"), "profil illisible");
+    }
+
     macro_rules! on_both_backends {
         ($($name:ident),* $(,)?) => {
             mod json_backend {
@@ -614,5 +977,18 @@ mod tests {
         deleting_a_project_removes_its_parts_in_every_profile,
         unsharing_a_project_drops_the_other_profiles_parts,
         deleting_an_account_drops_its_parts,
+        other_requires_amount_and_no_funding,
+        property_needs_price_or_month,
+        loan_terms_are_checked,
+        net_worth_refuses_funding,
+        sale_must_target_an_owned_property,
+        pin_own_active_project,
+        pin_refuses_done_or_missing,
+        pin_other_requires_shared,
+        pin_none_clears,
+        delete_and_finish_clear_own_pin,
+        updates_are_validated_like_creations,
+        turning_a_project_into_net_worth_drops_its_parts_everywhere,
+        sale_needs_a_known_profile_and_a_share,
     );
 }
