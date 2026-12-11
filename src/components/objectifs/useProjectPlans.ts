@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { DashboardData, Project, PropertyRef } from "../../types";
 import { todayLocalIso } from "../../utils/dates";
 import { normalizeLabel } from "../../utils/mergeProfiles";
-import { earmarkCurve, measureCurve, PLAN_MONTHS, projectPlan, type Earmark, type PartPlan, type ProjectPlan } from "../../utils/projectPlan";
+import { earmarkCurve, idleStreams, measureCurve, PLAN_MONTHS, projectPlan, type Earmark, type PartPlan, type ProjectPlan } from "../../utils/projectPlan";
 import { countsPart, kindOf, pinsOf, projectKey, type PersonData, type ProjectLine } from "../../utils/projects";
 import { resaleCurve, type EquityData } from "../../utils/propertyEquity";
 import { memberStreams, projectionMemberOf } from "./useProjectionMembers";
@@ -98,10 +98,21 @@ function buildPlans(o: {
       start: data[pid].net_worth?.total_savings ?? 0, streams: streamsOf(pid).savings, minus: reserveOf(pid),
       earmarks: earmarks(pid, (k) => k !== key), months: PLAN_MONTHS, today,
     }));
+  /** Idem sans nouvelle épargne : flux sans versements, mêmes mises de côté et réserve. */
+  const idleSavings = (pid: string, key: string) =>
+    once(`idleSavings:${pid}`, () => measureCurve({
+      start: data[pid].net_worth?.total_savings ?? 0, streams: idleStreams(streamsOf(pid).savings), minus: reserveOf(pid),
+      earmarks: earmarks(pid, (k) => k !== key), months: PLAN_MONTHS, today,
+    }));
   /** Patrimoine durable : patrimoine net moins les parts des projets Autre. */
   const durable = (pid: string) =>
     once(`durable:${pid}`, () => measureCurve({
       start: data[pid].net_worth?.total ?? 0, streams: streamsOf(pid).netWorth, minus: 0,
+      earmarks: earmarks(pid, (_, p) => kindOf(p) === "other"), months: PLAN_MONTHS, today,
+    }));
+  const idleDurable = (pid: string) =>
+    once(`idleDurable:${pid}`, () => measureCurve({
+      start: data[pid].net_worth?.total ?? 0, streams: idleStreams(streamsOf(pid).netWorth), minus: 0,
       earmarks: earmarks(pid, (_, p) => kindOf(p) === "other"), months: PLAN_MONTHS, today,
     }));
   /** Les parts d'une personne sur un projet, sans plafond, figées à sa date. */
@@ -132,12 +143,22 @@ function buildPlans(o: {
             ...pinners.map((pid) => pinnedSavings(pid, key)),
             ...people.filter((p) => !pinners.includes(p.profileId)).flatMap((p) => partsCurve(p.profileId, key, project.month)),
           ]);
+    const idle =
+      kind === "net_worth"
+        ? addCurves(members.map(idleDurable))
+        : addCurves([
+            ...pinners.map((pid) => idleSavings(pid, key)),
+            ...people.filter((p) => !pinners.includes(p.profileId)).flatMap((p) => partsCurve(p.profileId, key, today.slice(0, 7))),
+          ]);
+    const ratePid = members[0] ?? profileId;
     plans[key] = projectPlan({
       price: project.amount,
       month: project.month,
       notaryRate: kind === "property" ? (project.notary_rate ?? NOTARY_RATE) : 0,
       loan: kind === "property" ? (project.loan ?? null) : null,
       savings,
+      idle,
+      annualRate: streamsOf(ratePid).savings.annualRate ?? 0,
       resale: sale ? resaleOf(sale, project.shared) : [],
       today,
     });

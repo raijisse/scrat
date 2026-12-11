@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { DashboardData, Household, Project, ProjectPart } from "../../../types";
 import { principalFor } from "../../../utils/borrowing";
 import { todayLocalIso } from "../../../utils/dates";
-import { monthsBetween } from "../../../utils/projects";
+import { ceil10, monthsBetween } from "../../../utils/projects";
 import { resaleCurve } from "../../../utils/propertyEquity";
 import camilleRaw from "../../../demo/fixtures/camille.json";
 import samRaw from "../../../demo/fixtures/sam.json";
@@ -247,5 +247,59 @@ describe("useProjectPlans", () => {
     samFails = true;
     const { plans } = await plansNow();
     expect(plans["camille:maison"]).toBeUndefined();
+  });
+
+  it("a price reached at the date but not today: some saving per month is still needed", async () => {
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
+    const free = (await plansNow()).plans["camille:maison"];
+    camille.projects = [house({ amount: Math.floor(free.budget(k)) })]; // reached at the date only thanks to new savings
+    const plan = (await plansNow()).plans["camille:maison"];
+    expect(plan.head).toMatchObject({ kind: "gap" });
+    expect((plan.head as { value: number }).value).toBeGreaterThanOrEqual(0);
+    expect(plan.monthlyNeeded).toBeGreaterThan(0);
+  });
+  it("nothing needed when the loan covers the price", async () => {
+    camille.projects = [house({ amount: 1_000 })];
+    expect((await plansNow()).plans["camille:maison"].monthlyNeeded).toBeNull();
+  });
+  it("a higher rate lowers the saving needed per month", async () => {
+    camille.projects = [house({ amount: 2_000_000 })];
+    camille.projection_interest_enabled = true;
+    camille.projection_interest_rate = 0.02;
+    const low = (await plansNow()).plans["camille:maison"];
+    camille = { ...camille, projection_interest_rate: 0.06 };
+    const high = (await plansNow()).plans["camille:maison"];
+    expect(high.monthlyNeeded!).toBeLessThan(low.monthlyNeeded!);
+  });
+  it("net worth: an amount reached at the date but not today still needs saving", async () => {
+    camille.projects = [project("patrimoine", { kind: "net_worth", amount: 1, month: "2035-01" })];
+    camille.pinned_project = { project_profile_id: null, project_id: "patrimoine" };
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2035-01");
+    const p0 = (await plansNow()).plans["camille:patrimoine"];
+    camille.projects = [project("patrimoine", { kind: "net_worth", amount: Math.floor(p0.budget(k)), month: "2035-01" })];
+    expect((await plansNow()).plans["camille:patrimoine"].monthlyNeeded).toBeGreaterThan(0);
+  });
+  it("net worth, no interest: the measure grows with no new savings, so less is needed than with it held flat", async () => {
+    camille.projection_interest_enabled = false;
+    camille.projects = [project("patrimoine", { kind: "net_worth", amount: 1, month: "2035-01" })];
+    camille.pinned_project = { project_profile_id: null, project_id: "patrimoine" };
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2035-01");
+    const p0 = (await plansNow()).plans["camille:patrimoine"];
+    camille.projects = [project("patrimoine", { kind: "net_worth", amount: Math.floor(p0.budget(k)), month: "2035-01" })];
+    const plan = (await plansNow()).plans["camille:patrimoine"];
+    expect(plan.monthlyNeeded).not.toBeNull();
+    expect(plan.monthlyNeeded!).toBeLessThan(ceil10((plan.need! - plan.now) / k));
+  });
+  it("pinned house at 6 %: existing savings grow with no new deposits, so less is needed than with them held flat", async () => {
+    camille.projection_interest_enabled = true;
+    camille.projection_interest_rate = 0.06;
+    const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
+    const free = (await plansNow()).plans["camille:maison"];
+    camille.projects = [house({ amount: Math.floor(free.budget(k)) })];
+    const plan = (await plansNow()).plans["camille:maison"];
+    const rm = Math.pow(1.06, 1 / 12) - 1;
+    const A = (Math.pow(1 + rm, k) - 1) / rm;
+    expect(plan.monthlyNeeded).not.toBeNull();
+    expect(plan.monthlyNeeded!).toBeLessThan(ceil10((plan.need! - plan.now) / A));
   });
 });
