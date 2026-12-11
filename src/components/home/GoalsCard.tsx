@@ -10,7 +10,7 @@ import "./GoalsCard.css";
 /**
  * Le projet épinglé de chacun (spec §5.6) : profil, le sien ; foyer, celui de
  * chaque membre. Un projet commun épinglé par les deux : une ligne. Les deux
- * ont un projet Patrimoine personnel épinglé : « Ensemble », la date commune.
+ * ont un projet Patrimoine personnel épinglé : « Ensemble », la somme d'aujourd'hui sur la somme des montants.
  * Aucune épingle : pas de carte.
  */
 export interface GoalRow {

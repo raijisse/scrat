@@ -26,9 +26,10 @@ interface Props {
 
 /**
  * Objectifs, 3e bloc : les projets en cours, du plus proche au plus lointain.
- * Chacun : ce qui est de côté sur le montant, la date atteinte au rythme
- * choisi, et le €/mois qui tient la date s'il est en retard. La vue foyer
- * se lit seulement.
+ * Chacun : ce qui est de côté sur le montant, la barre, le €/mois et la date.
+ * Immobilier, Patrimoine et projet épinglé suivent le plan du second moteur
+ * (le €/mois qui tient la date) ; les autres, leur rythme et leur retard.
+ * La vue foyer se lit seulement.
  */
 export function ProjectsCard({ view, plans = {}, onOpen, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
   const empty = view.projects.length === 0;
@@ -76,7 +77,7 @@ function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, curre
 }) {
   const { project } = l;
   const done = l.due && canWrite && <DoneButton onClick={() => onDone(l.key)} />;
-  const share = !isFoyer && project.shared && (
+  const share = !isFoyer && project.shared && kindOf(project) === "other" && (
     <p className="projects-row-share">
       Ta part <Money value={l.byPerson[selfId] ?? 0} currency={currency} />
     </p>

@@ -38,7 +38,7 @@ export function ProjectFigure({ line, plan, currency }: { line: ProjectLine; pla
   }
   return (
     <>
-      <Money value={plan.now} currency={currency} bare />
+      <Money value={plan.now} currency={currency} bare={project.amount !== null} />
       {project.amount !== null && (
         <span className="projects-row-of">
           {" "}/ <Money value={project.amount} currency={currency} />
@@ -48,14 +48,14 @@ export function ProjectFigure({ line, plan, currency }: { line: ProjectLine; pla
   );
 }
 
-/** Sous le titre : la barre, le €/mois qui tient la date, ou le rythme et la date possible, puis le budget d'achat. */
+/** Sous le titre : la barre, le €/mois qui tient la date, ou (sans date, avec un objectif) la date possible et le rythme, puis le budget d'achat. */
 export function ProjectBody({ line, plan, currency }: { line: ProjectLine; plan?: ProjectPlan | null; currency?: string }) {
   if (!plan) return null;
   const { project } = line;
   const pct = planProgress(plan);
   const month = project.month;
   const needed = plan.monthlyNeeded !== null && month ? plan.monthlyNeeded : null;
-  const rhythm = !month && (plan.monthly > 0 || plan.possible);
+  const rhythm = !month && plan.need !== null && (plan.monthly > 0 || plan.possible);
   return (
     <>
       {pct !== null && <Gauge value={pct} size={8} label={project.label} />}

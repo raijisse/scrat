@@ -381,7 +381,7 @@ describe("Accueil — cartes", () => {
     expect(within(card).getAllByRole("button", { name: "Choisir le profil" }).length).toBeGreaterThan(0);
   });
 
-  it("en foyer, le projet épinglé de chacun et la date commune « Ensemble », sans relire personne", async () => {
+  it("en foyer, le projet épinglé de chacun et la ligne « Ensemble », sans relire personne", async () => {
     mockAppData = appData(foyer, {
       scopeParts: [{ profileId: "camille", data: pinnedWealth(camille, 250_000, "2032-12") }, { profileId: "sam", data: pinnedWealth(sam, 200_000, "2033-12") }],
     });

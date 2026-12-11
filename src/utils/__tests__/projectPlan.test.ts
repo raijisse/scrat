@@ -204,9 +204,21 @@ describe("curves", () => {
     expect(p.monthly).toBe(2_000);
     expect(projectPlan({ ...base, month: "2029-06" }).possible).toBeNull();
   });
-  it("idle_streams_keep_withdrawals_and_drop_deposits", () => {
-    const s = { financialStart: 1, savingsMonthly: 300, realEstateStart: 2, realEstateMonthly: 5, annualRate: 0.03,
-      livrets: [{ balance: 10, monthly: 100, rate: 0.02, ceiling: null }, { balance: 10, monthly: -50, rate: 0.02, ceiling: null }] };
-    expect(idleStreams(s)).toEqual({ ...s, savingsMonthly: 0, livrets: [{ ...s.livrets[0], monthly: 0 }, s.livrets[1]] });
+  it("idle_streams_floor_the_net_flow", () => {
+    const l = (monthly: number) => ({ balance: 10, monthly, rate: 0.02, ceiling: null });
+    const s = (savingsMonthly: number, livrets?: ReturnType<typeof l>[]) => ({ financialStart: 1, savingsMonthly, realEstateStart: 2, realEstateMonthly: 5, annualRate: 0.03, ...(livrets ? { livrets } : {}) });
+    // deposits only: nothing left
+    const a = s(300, [l(100)]);
+    expect(idleStreams(a)).toEqual({ ...a, savingsMonthly: 0, livrets: [l(0)] });
+    // transfer livret -> savings: net +200, a saving, all flows 0
+    const t = s(500, [l(-300)]);
+    expect(idleStreams(t)).toEqual({ ...t, savingsMonthly: 0, livrets: [l(0)] });
+    // net withdrawal: kept on the savings bucket, livrets 0
+    const w = s(100, [l(-300), l(0)]);
+    expect(idleStreams(w)).toEqual({ ...w, savingsMonthly: -200, livrets: [l(0), l(0)] });
+    // no livrets key emitted
+    const n = s(300);
+    expect("livrets" in idleStreams(n)).toBe(false);
+    expect(idleStreams(s(-80)).savingsMonthly).toBe(-80);
   });
 });

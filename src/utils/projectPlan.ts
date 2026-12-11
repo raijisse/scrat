@@ -160,13 +160,16 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     head = { kind: "gap", month: refMonth, value, range: b && { low: b.low - price, high: b.high - price }, levers };
   }
 
+  // Ce qu'il faut réunir : prix et frais, moins l'emprunt (plancher 0) ; null sans prix.
+  const need = price === null ? null : Math.max(0, price * (1 + notaryRate) - principal);
+
   // Versement mensuel : ce qu'il faut réunir à la date, moins l'épargne au repos et la revente, sur la valeur acquise d'un euro versé chaque mois.
   let monthlyNeeded: number | null = null;
-  if (price !== null && month !== null) {
+  if (need !== null && month !== null) {
     const k = kOf(month);
     const n = Math.max(1, k);
     const idleAt = input.idle ? at(input.idle, Math.max(0, k)) : at(savings, 0);
-    const missing = Math.max(0, price * (1 + notaryRate) - principal) - idleAt - at(resale, Math.max(0, k));
+    const missing = need - idleAt - at(resale, Math.max(0, k));
     if (missing > 0) {
       const r = Math.pow(1 + (input.annualRate ?? 0), 1 / 12) - 1;
       const factor = r === 0 ? n : (Math.pow(1 + r, n) - 1) / r;
@@ -188,19 +191,19 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     possible,
     monthly: Math.max(0, (at(savings, 12) - at(savings, 0)) / 12),
     monthlyNeeded,
-    need: price === null ? null : Math.max(0, price * (1 + notaryRate) - principal),
+    need,
     budget,
     band,
   };
 }
 
-/** Flux sans nouvel apport : les versements tombent à 0, les retraits restent. */
+/** Flux sans nouvel apport : le flux net tombe à 0 s'il est positif ; un retrait net reste, sur l'épargne. */
 export function idleStreams(s: Omit<ProjectionStreams, "target">): Omit<ProjectionStreams, "target"> {
-  return {
-    ...s,
-    savingsMonthly: Math.min(0, s.savingsMonthly),
-    livrets: s.livrets?.map((l) => ({ ...l, monthly: Math.min(0, l.monthly) })),
-  };
+  // Le flux net : un virement entre livret et autre épargne n'est pas un retrait.
+  const net = s.savingsMonthly + (s.livrets ?? []).reduce((a, l) => a + l.monthly, 0);
+  const out = { ...s, savingsMonthly: Math.min(0, net) };
+  if (s.livrets) out.livrets = s.livrets.map((l) => ({ ...l, monthly: 0 }));
+  return out;
 }
 
 /** Barre d'un projet, en % : ce qui est réuni aujourd'hui sur ce qu'il faut réunir ;

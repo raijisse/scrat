@@ -169,6 +169,38 @@ describe("ProjectsCard, second engine", () => {
     render1([line({ ...house(), month: null, amount: 900_000 })], { "camille:maison": mk({ price: 900_000, savings: flat(0), resale: [] }) });
     expect(text()).not.toContain("/mois");
   });
+  it("a shared net_worth line and a shared property line in profile view show no « Ta part »; a shared pinned Autre still does", () => {
+    const shared = { byPerson: { sam: 1000, camille: 0 } };
+    const nw = line({ ...project("objectif-patrimoine", 250_000, "2033-12", true), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine", ...shared });
+    const maison = line({ ...house(), shared: true }, shared);
+    const { unmount } = render1([nw, maison], {
+      "camille:objectif-patrimoine": mk({ price: 250_000, month: "2033-12", loan: null, notaryRate: 0 }),
+      "camille:maison": mk({ price: 600_000, month: "2029-06" }),
+    });
+    expect(text()).not.toContain("Tapart");
+    unmount();
+    const montre = line(project("montre", 5000, "2028-12", true), { pinned: true, byPerson: { sam: 600, camille: 400 } });
+    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(3000), idle: flat(3000), resale: [] }) });
+    expect(text()).toContain("Tapart400€");
+  });
+  const growing = Array.from({ length: 1201 }, (_, k) => 150_000 + 2_000 * k);
+  it("a property with neither price nor date: no rhythm line", () => {
+    render1([line({ ...house(), month: null, amount: null })], { "camille:maison": mk({ savings: growing }) });
+    expect(text()).not.toContain("/mois");
+  });
+  it("a net worth without amount and without date: today's measure alone, no gauge, no /mois", () => {
+    const p = line({ ...project("objectif-patrimoine", 0, null), amount: null, label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    render1([p], { "camille:objectif-patrimoine": mk({ loan: null, notaryRate: 0, savings: growing, idle: flat(100_000), resale: [] }) });
+    expect(text()).toContain("150k€");
+    expect(text()).not.toContain("/");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(text()).not.toContain("/mois");
+  });
+  it("a net worth with an amount and no date: possible date · rhythm", () => {
+    const p = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: growing, idle: flat(100_000), resale: [] }) });
+    expect(text()).toContain("juin2033·2000€/mois");
+  });
   it("an engine line without its plan yet: « … », no figure", () => {
     render1([line(house())], {});
     expect(text()).toContain("…");
