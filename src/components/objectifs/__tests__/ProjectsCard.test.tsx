@@ -141,6 +141,28 @@ describe("ProjectsCard, second engine", () => {
     expect(text()).toContain("déc.2026");
   });
 
+  it("a property line with a price: a gauge of the contribution gathered today over what is needed", () => {
+    render1([line(house())], { "camille:maison": mk({ price: 600_000, month: "2029-06" }) });
+    // 250 k€ (épargne + revente) sur 645 k€ − 378 905 € d'emprunt.
+    expect(screen.getByRole("progressbar", { name: "Maison" })).toHaveAttribute("aria-valuenow", "94");
+    expect(text()).toContain("Apportréuni250k€sur266k€");
+  });
+
+  it("a property line with a date only: no gauge, the purchase budget says it all", () => {
+    render1([line({ ...house(), amount: null })], { "camille:maison": mk({ month: "2029-06" }) });
+    expect(text()).toContain("Budgetd'achat");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("a net_worth line: today's measure over the amount, in the figure and the gauge", () => {
+    const p = line({ ...project("objectif-patrimoine", 250_000, "2040-12"), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    const savings = Array.from({ length: 1201 }, (_, k) => 100_000 + 1_000 * k);
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, month: "2040-12", loan: null, notaryRate: 0, savings, resale: [] }) });
+    expect(text()).toContain("100k€/250k€");
+    expect(screen.getByRole("progressbar", { name: "Objectif patrimoine" })).toHaveAttribute("aria-valuenow", "40");
+    expect(text()).not.toContain("sur");
+  });
+
   it("a pinned « other » line keeps its rows and adds the head", () => {
     const montre = line(project("montre", 5000, "2028-12"), { pinned: true, saved: 1000, monthly: 167 });
     render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(1000), resale: [] }) });

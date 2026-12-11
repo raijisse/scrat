@@ -76,6 +76,10 @@ export interface ProjectPlan {
   resale: number;
   savings: number;
   notary: number;
+  /** Aujourd'hui (mois 0) : épargne + revente. */
+  now: number;
+  /** Ce qu'il faut réunir : prix et frais, moins l'emprunt (plancher 0) ; null sans prix. */
+  need: number | null;
   /** (savings[k] + resale[k] + principal) / (1 + notaryRate). */
   budget: (k: number) => number;
   /** Crédit en mensualité : budget à taux +1 (low) et −1 (high). */
@@ -156,9 +160,18 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     resale: at(resale, kRef),
     savings: at(savings, kRef),
     notary: (price ?? budget(kRef)) * notaryRate,
+    now: at(savings, 0) + at(resale, 0),
+    need: price === null ? null : Math.max(0, price * (1 + notaryRate) - principal),
     budget,
     band,
   };
+}
+
+/** Barre d'un projet, en % : ce qui est réuni aujourd'hui sur ce qu'il faut réunir ;
+ *  pleine quand l'emprunt couvre tout, null sans prix. Pleine ⇔ achat possible aujourd'hui. */
+export function planProgress(plan: ProjectPlan): number | null {
+  if (plan.need === null) return null;
+  return plan.need === 0 ? 100 : (plan.now / plan.need) * 100;
 }
 
 /** Premier mois où la somme des budgets atteint `target` (ligne « Ensemble »). */

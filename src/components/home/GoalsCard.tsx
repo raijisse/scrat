@@ -1,6 +1,7 @@
 import { joinNames } from "../../ScopeContext";
 import { jointMonth, type ProjectPlan } from "../../utils/projectPlan";
 import { kindOf, pinsOf, ymLabel, type ProjectLine } from "../../utils/projects";
+import { ProjectGauge } from "../objectifs/ProjectGauge";
 import { ProjectHead } from "../objectifs/ProjectHead";
 import type { useProjectsView } from "../objectifs/useProjectsView";
 import { Avatar, AvatarStack, Callout, Card, CardHeader, Money } from "../ui";
@@ -119,6 +120,9 @@ function GoalItem({ group, rank, currency, showName }: { group: GoalGroup; rank:
         </div>
       )}
       {!line ? <p className="goal-none">…</p> : plan && <ProjectHead plan={plan} currency={currency} compact />}
+      {line && plan && kindOf(line.project) !== "other" && (
+        <ProjectGauge plan={plan} property={kindOf(line.project) === "property"} label={line.project.label} currency={currency} className="goal-gauge" />
+      )}
     </li>
   );
 }

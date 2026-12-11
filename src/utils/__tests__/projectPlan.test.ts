@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earmarkCurve, jointMonth, measureCurve, projectPlan, type PlanInput } from "../projectPlan";
+import { earmarkCurve, jointMonth, measureCurve, planProgress, projectPlan, type PlanInput } from "../projectPlan";
 
 const today = "2026-12-10";
 const loan = { rate: 0.04, months: 300, payment: 2000, principal: null };
@@ -112,6 +112,32 @@ describe("projectPlan", () => {
     const p = projectPlan(base);
     expect(p.head).toBeNull();
     expect(p.refMonth).toBe("2026-12");
+  });
+
+  it("progress_today_over_what_is_needed", () => {
+    // Aujourd'hui : épargne + revente du mois 0, même si la date est loin et la courbe monte.
+    const savings = Array.from({ length: 1201 }, (_, k) => 200_000 + 1_000 * k);
+    const p = projectPlan({ ...base, price: 600_000, month: "2029-06", savings });
+    expect(p.now).toBe(250_000);
+    // Il faut réunir le prix et les frais, moins l'emprunt : 645 000 − 378 905.
+    expect(Math.round(p.need!)).toBe(266_095);
+    expect(Math.round(planProgress(p)!)).toBe(94);
+  });
+
+  it("progress_without_price_or_covered_by_the_loan", () => {
+    const noPrice = projectPlan({ ...base, month: "2029-06" });
+    expect(noPrice.need).toBeNull();
+    expect(planProgress(noPrice)).toBeNull();
+    const covered = projectPlan({ ...base, price: 300_000, savings: flat(0), resale: [] });
+    expect(covered.need).toBe(0);
+    expect(planProgress(covered)).toBe(100);
+  });
+
+  it("progress_of_a_wealth_goal_is_the_measure_over_the_amount", () => {
+    const p = projectPlan({ ...base, price: 250_000, loan: null, notaryRate: 0, savings: flat(100_000), resale: [] });
+    expect(p.now).toBe(100_000);
+    expect(p.need).toBe(250_000);
+    expect(planProgress(p)).toBe(40);
   });
 
   it("joint_month", () => {

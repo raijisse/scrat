@@ -109,6 +109,30 @@ describe("GoalsCard — le projet épinglé de chacun sur l'Accueil", () => {
     expect(screen.getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/objectifs");
   });
 
+  it("barre : apport réuni aujourd'hui sur ce qu'il faut réunir (Immobilier avec prix), mesure sur montant (Patrimoine)", () => {
+    const v = viewOf({ camille: { projects: [maison({ amount: 600_000 })], pin: own("maison") }, sam: { projects: [million()], pin: own("objectif-patrimoine") } });
+    const rows = pinnedGoalRows([CAMILLE, SAM], v, {
+      "camille:maison": planOf(maison({ amount: 600_000 }), flat(585_000)),
+      "sam:objectif-patrimoine": planOf(million(), grows(150_000, 5_000)),
+    });
+    renderCard(rows, true);
+    expect(screen.getByRole("progressbar", { name: "Maison" })).toHaveAttribute("aria-valuenow", "98");
+    expect(text()).toContain("Apportréuni585k€sur600k€");
+    expect(screen.getByRole("progressbar", { name: "Objectif patrimoine" })).toHaveAttribute("aria-valuenow", "15");
+    expect(text()).toContain("150k€sur");
+  });
+
+  it("pas de barre pour un projet Immobilier sans prix ni pour un projet Autre", () => {
+    const voyage = project("voyage", { label: "Voyage", amount: 3_000 });
+    const v = viewOf({ camille: { projects: [maison()], pin: own("maison") }, sam: { projects: [voyage], pin: own("voyage") } });
+    const rows = pinnedGoalRows([CAMILLE, SAM], v, {
+      "camille:maison": planOf(maison(), flat(585_000)),
+      "sam:voyage": planOf(voyage, flat(1_000)),
+    });
+    renderCard(rows, true);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("foyer : une ligne par personne, son prénom puis son projet", () => {
     const v = viewOf({ camille: { projects: [maison()], pin: own("maison") }, sam: { projects: [million()], pin: own("objectif-patrimoine") } });
     const rows = pinnedGoalRows([CAMILLE, SAM], v, {

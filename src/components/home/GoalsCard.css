@@ -38,3 +38,6 @@
 .goals-sum .num {
   font-size: inherit;
 }
+.goal-gauge {
+  margin-top: 10px;
+}

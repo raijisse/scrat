@@ -4,6 +4,7 @@ import { fmtLoanYears, fmtRate } from "../../utils/format";
 import type { ProjectPlan } from "../../utils/projectPlan";
 import { kindOf, ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
 import { Button, Card, CardHeader, Gauge, Money } from "../ui";
+import { ProjectGauge } from "./ProjectGauge";
 import { ProjectHead } from "./ProjectHead";
 import "./ProjectsCard.css";
 
@@ -166,7 +167,7 @@ function EngineRow({ l, plan, onOpen, currency, done }: {
               </>
             ) : (
               <>
-                <Money value={plan.savings} currency={currency} compact />
+                <Money value={plan.now} currency={currency} compact />
                 {project.amount !== null && (
                   <span className="projects-row-of">
                     {" "}/ <Money value={project.amount} currency={currency} compact />
@@ -180,6 +181,8 @@ function EngineRow({ l, plan, onOpen, currency, done }: {
         </span>
       </div>
       {plan ? <ProjectHead plan={plan} currency={currency} compact /> : <p className="projects-row-pace">…</p>}
+      {/* Patrimoine : les chiffres sont déjà en haut à droite. */}
+      {plan && <ProjectGauge plan={plan} property={property} label={project.label} currency={currency} figures={property} />}
       {plan && property && (
         <dl className="projects-row-facts">
           {loan && (
