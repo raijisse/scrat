@@ -5,32 +5,24 @@ import { useWriteProfile } from "../ScopeContext";
 import { BudgetChart, chartMonths } from "../components/objectifs/BudgetChart";
 import { FinishProjectSheet } from "../components/objectifs/FinishProjectSheet";
 import { Summary } from "../components/objectifs/Hypotheses";
+import { ProjectFunding } from "../components/objectifs/ProjectFunding";
 import { ProjectHead } from "../components/objectifs/ProjectHead";
 import { ProjectSheet } from "../components/objectifs/ProjectSheet";
 import { apportsOf } from "../components/objectifs/projectionModel";
 import { useProjectionMembers } from "../components/objectifs/useProjectionMembers";
 import { equityOf, saleCopies, usePlansOf } from "../components/objectifs/useProjectPlans";
 import { useProjectsView } from "../components/objectifs/useProjectsView";
-import { Button, Card, CardHeader, Money, PageHeader } from "../components/ui";
+import { Button, Card, PageHeader } from "../components/ui";
 import { todayLocalIso } from "../utils/dates";
-import { fmtLoanYears, fmtRate } from "../utils/format";
 import type { ProjectPlan } from "../utils/projectPlan";
 import { kindOf, monthsBetween, projectKey, ymLabel, type PersonData, type ProjectLine } from "../utils/projects";
 import { currentOf, resaleCurve } from "../utils/propertyEquity";
 import "./ProjectDetailPage.css";
 
-function Row({ label, children, total }: { label: string; children: React.ReactNode; total?: boolean }) {
-  return (
-    <div className={total ? "pd-fund-row pd-fund-total" : "pd-fund-row"}>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
 /**
  * Détail d'un projet (/objectifs/projet/:profileId/:projectId) : le chiffre
- * qui compte, le budget mois après mois, le financement et les hypothèses.
+ * qui compte, le budget mois après mois et les hypothèses. Un projet
+ * Immobilier montre son financement (crédit, revente, épargne) face au prix.
  */
 export function ProjectDetailPage() {
   const { profileId = "", projectId = "" } = useParams();
@@ -81,7 +73,6 @@ export function ProjectDetailPage() {
   const self: PersonData = people.find((p) => p.profileId === selfId) ?? {
     profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
   };
-  const loanLine = project.loan && kind === "property" ? project.loan : null;
 
   return (
     <div className="pd-page">
@@ -103,39 +94,13 @@ export function ProjectDetailPage() {
         }
       />
       <Card>
-        <ProjectHead plan={plan} currency={currency} />
+        {kind === "property" ? (
+          <ProjectFunding project={project} plan={plan} k={k} sale={sale} currency={currency} />
+        ) : (
+          <ProjectHead plan={plan} currency={currency} />
+        )}
         <BudgetChart plan={plan} months={chartMonths(plan, today)} today={today} target={target} currency={currency} />
       </Card>
-      {kind === "property" && (
-        <Card>
-          <CardHeader title="Financement" />
-          <dl className="pd-fund">
-            {loanLine && (
-              <>
-                <Row label="Crédit">
-                  <Money value={plan.payment} currency={currency} />/mois · {fmtRate(loanLine.rate)} · {fmtLoanYears(loanLine.months)}
-                </Row>
-                <Row label="Emprunt"><Money value={plan.principal} currency={currency} /></Row>
-              </>
-            )}
-            <Row label="Apport">
-              {clamped && (
-                <>
-                  <Money value={plan.resale} currency={currency} /> +{" "}
-                </>
-              )}
-              {sale && (
-                <>
-                  <Money value={sale.value} currency={currency} /> − <Money value={sale.crd} currency={currency} /> +{" "}
-                </>
-              )}
-              <Money value={plan.savings} currency={currency} />
-            </Row>
-            <Row label="Frais de notaire"><Money value={plan.notary} currency={currency} /></Row>
-            <Row label="Budget d'achat" total><Money value={plan.budget(k)} currency={currency} /></Row>
-          </dl>
-        </Card>
-      )}
       {summaryMembers.length > 0 && (
         <Link className="pd-rate" to="/patrimoine#projection">
           <Summary members={summaryMembers} currency={currency} />

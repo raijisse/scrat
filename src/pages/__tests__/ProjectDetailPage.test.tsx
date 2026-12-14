@@ -75,13 +75,14 @@ function renderAt(path: string) {
 }
 
 describe("ProjectDetailPage", () => {
-  it("the pinned house shows its budget, funding and the link to the projection", async () => {
+  it("the pinned house shows its budget, where the money comes from and the link to the projection", async () => {
     renderAt("/objectifs/projet/camille/maison");
-    expect((await screen.findAllByText("Budget d'achat")).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("Financement")).toBeInTheDocument();
-    expect(screen.getByText("Crédit")).toBeInTheDocument();
-    expect(screen.getByText("Apport")).toBeInTheDocument();
-    expect(screen.getByText("Frais de notaire")).toBeInTheDocument();
+    expect(await screen.findByText("Budget d'achat")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Crédit" })).toBeInTheDocument();
+    expect(screen.getByText("Épargne")).toBeInTheDocument();
+    expect(screen.getByText(/Frais de notaire/)).toBeInTheDocument();
+    expect(screen.queryByText("Financement")).toBeNull();
+    expect(screen.queryByText("Apport")).toBeNull();
     expect(screen.queryByText(/revente/i)).toBeNull();
     expect(screen.getByRole("link", { name: /\/an/ })).toHaveAttribute("href", "/patrimoine#projection");
     expect(screen.getByRole("link", { name: /Objectifs/ })).toHaveAttribute("href", "/objectifs");
@@ -89,30 +90,27 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText(/juin 2029/)).toBeInTheDocument();
   });
 
-  it("a sale shows « value − remaining » in the contribution", async () => {
+  it("a sale: tapping « Revente » shows « value − remaining » at the date", async () => {
     camille.projects = [house({ sale: { profile_id: "camille", property_id: "f838201f-5db6-5e16-a89e-a50bfc01f9c7" } })];
     renderAt("/objectifs/projet/camille/maison");
-    await screen.findByText("Financement");
-    expect(screen.getByText("Apport").parentElement?.textContent).toMatch(/−/);
+    fireEvent.click(await screen.findByRole("button", { name: "Revente" }));
+    expect(document.querySelector(".pf-detail")?.textContent).toMatch(/−.*dû en juin 2029/);
   });
 
   it("a shared house sold with the partner's copy: the breakdown sums to the plan's resale", async () => {
     const APPART = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
     camille.projects = [house({ shared: true, sale: { profile_id: "camille", property_id: APPART } })];
     renderAt("/objectifs/projet/camille/maison");
-    await screen.findByText("Financement");
     // La copie de Sam n'est lue qu'une fois sa lecture revenue.
-    await waitFor(() => {
-      const t = screen.getByText("Apport").parentElement!.textContent!.replace(/[\s\u202f\u00a0]/g, "");
-      expect(t).toMatch(/\d+€−\d+€\+\d+€/);
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "Revente" }));
+    const detail = () => document.querySelector(".pf-detail")?.textContent?.replace(/[\s\u202f\u00a0]/g, "") ?? "";
+    await waitFor(() => expect(detail()).toMatch(/\d+€−\d+€dû/));
     const k = monthsBetween(todayLocalIso().slice(0, 7), "2029-06");
     const label = normalizeLabel(camille.properties!.find((p) => p.id === APPART)!.label);
     const copy = sam.properties!.find((p) => normalizeLabel(p.label) === label)!;
     const eq = (d: DashboardData) => ({ properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans });
     const resale = resaleCurve(eq(camille), APPART, k)[k] + resaleCurve(eq(sam), copy.id, k)[k];
-    const t = screen.getByText("Apport").parentElement!.textContent!.replace(/[\s\u202f\u00a0]/g, "");
-    const [, v, c] = t.match(/(\d+)€−(\d+)€\+/)!;
+    const [, v, c] = detail().match(/(\d+)€−(\d+)€dû/)!;
     expect(Math.abs(+v - +c - resale)).toBeLessThan(2);
   });
 
@@ -124,10 +122,9 @@ describe("ProjectDetailPage", () => {
       { id: "neg", property_id: APPART, date: "2025-01-01", estimated_value: 100_000, crd: 400_000 },
     ];
     const { container } = renderAt("/objectifs/projet/camille/maison");
-    await screen.findByText("Financement");
-    const row = screen.getByText("Apport").parentElement!.textContent!;
-    expect(row).not.toMatch(/−/);
-    expect(row.replace(/[\s\u202f\u00a0]/g, "")).toMatch(/^Apport0€\+\d+€$/);
+    expect(await screen.findByText("Revente")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revente" })).toBeNull();
+    expect(container.querySelector(".pf-legend")!.textContent!.replace(/[\s\u202f\u00a0]/g, "")).toContain("Revente0€");
     expect(container.textContent).not.toMatch(/NaN/);
   });
 
@@ -158,14 +155,14 @@ describe("ProjectDetailPage", () => {
 
   it("a house not yet due has no « C'est fait ? »", async () => {
     renderAt("/objectifs/projet/camille/maison");
-    await screen.findByText("Financement");
+    await screen.findByText("Budget d'achat");
     expect(screen.queryByRole("button", { name: "C'est fait ?" })).toBeNull();
   });
 
   it("a past month never shows NaN", async () => {
     camille.projects = [house({ month: "2025-01" })];
     const { container } = renderAt("/objectifs/projet/camille/maison");
-    await screen.findByText("Financement");
+    await screen.findByText("Budget d'achat");
     expect(container.textContent).not.toMatch(/NaN/);
   });
 
@@ -189,6 +186,16 @@ describe("ProjectDetailPage", () => {
     expect(await screen.findByText("…")).toBeInTheDocument();
     await waitFor(() => expect(invokeMock).toHaveBeenCalled());
     expect(screen.queryByTestId("where")).toBeNull();
-    expect(screen.queryByText("Financement")).toBeNull();
+    expect(screen.queryByText("Budget d'achat")).toBeNull();
+  });
+
+  it("a house with a price and a date: what is missing in money, what to gather and the saving per month", async () => {
+    camille.projects = [house({ amount: 900_000 })];
+    renderAt("/objectifs/projet/camille/maison");
+    expect(await screen.findByText("Il manque")).toBeInTheDocument();
+    const t = () => (document.body.textContent ?? "").replace(/[\s\u202f\u00a0]/g, "");
+    expect(t()).toMatch(/Àréunir968k€·prix900k€\+frais68k€/);
+    expect(t()).toMatch(/Épargne[\d]+€\/mois/);
+    expect(t()).not.toContain("Épargneenplus");
   });
 });

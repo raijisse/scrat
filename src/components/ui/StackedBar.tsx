@@ -60,6 +60,8 @@ export interface LegendItem {
   signed?: boolean;
   /** Ton du montant : perf seulement (gain/loss). */
   tone?: "pos" | "neg";
+  /** Montant abrégé (« 379 k€ »). */
+  compact?: boolean;
   /** Valeur libre à la place d'un montant (« 49 % »). */
   value?: ReactNode;
 }
@@ -72,7 +74,7 @@ export function Legend({ items, className, currency }: { items: LegendItem[]; cl
           <i className={`ui-swatch ui-bar-seg--${it.kind}`} aria-hidden="true" />
           <span className="ui-legend-label">{it.label}</span>
           {it.amount != null && (
-            <Money value={it.amount} currency={currency} signed={it.signed} tone={it.tone} className="ui-legend-num" />
+            <Money value={it.amount} currency={currency} signed={it.signed} tone={it.tone} compact={it.compact} className="ui-legend-num" />
           )}
           {it.value != null && <span className="num ui-legend-num">{it.value}</span>}
         </li>

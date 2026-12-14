@@ -50,8 +50,16 @@ describe("ProjectHead", () => {
     const { container } = render(<ProjectHead plan={plan({ price: 600_000, month: "2029-06" })} currency="EUR" />);
     expect(text()).toContain("Ilmanque15k€");
     expect(container.querySelector(".money-neg")).not.toBeNull();
-    expect(text()).toContain("Épargneenplus540€/mois");
+    expect(text()).toContain("Épargne540€/mois");
+    expect(text()).not.toContain("Épargneenplus");
+    expect(text()).not.toContain("tumets");
     expect(text()).toContain("oumensualité2090€/mois");
+  });
+
+  it("the saving line compares what is needed with what goes in each month", () => {
+    const savings = Array.from({ length: 1201 }, (_, k) => 200_000 + 1_000 * k);
+    render(<ProjectHead plan={plan({ price: 600_000, month: "2029-06", savings })} currency="EUR" />);
+    expect(text()).toContain("Épargne540€/mois·tumets1000€/mois");
   });
 
   it("gap < 0 with a reachable date: « ou date » with the year", () => {
@@ -69,7 +77,7 @@ describe("ProjectHead", () => {
   it("compact hides the levers", () => {
     render(<ProjectHead plan={plan({ price: 600_000, month: "2029-06" })} currency="EUR" compact />);
     expect(text()).toContain("Ilmanque15k€");
-    expect(text()).not.toContain("Épargneenplus");
+    expect(text()).not.toContain("Épargne540");
   });
 
   it("a loan by amount shows « ou emprunt »", () => {
@@ -81,7 +89,7 @@ describe("ProjectHead", () => {
 
   it("no loan: only the levers that exist", () => {
     render(<ProjectHead plan={plan({ price: 600_000, month: "2029-06", loan: null, notaryRate: 0 })} currency="EUR" />);
-    expect(text()).toContain("Épargneenplus");
+    expect(text()).toMatch(/Épargne\d+€\/mois/);
     expect(text()).not.toContain("oumensualité");
     expect(text()).not.toContain("ouemprunt");
   });

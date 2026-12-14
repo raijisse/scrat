@@ -198,7 +198,7 @@ describe("ProjectsCard, second engine", () => {
   });
   it("a net worth with an amount and no date: possible date · rhythm", () => {
     const p = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
-    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: growing, idle: flat(100_000), resale: [] }) });
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: growing, idle: flat(150_000), resale: [] }) });
     expect(text()).toContain("févr.2031·2000€/mois");
   });
   it("an engine line without its plan yet: « … », no figure", () => {

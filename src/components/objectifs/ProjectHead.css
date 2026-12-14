@@ -46,3 +46,13 @@
 }
 .ph-levers dt { color: var(--text-secondary); }
 .ph-levers dd { color: var(--text-primary); }
+.ph-save {
+  font-size: var(--fs-s);
+  color: var(--text-primary);
+}
+.ph-save-label {
+  color: var(--text-secondary);
+}
+.ph-save .num.num {
+  font-size: inherit;
+}

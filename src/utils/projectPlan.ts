@@ -59,7 +59,7 @@ export interface PlanInput {
   annualRate?: number;
 }
 export interface PlanRange { low: number; high: number }
-export interface PlanLevers { monthly: number; payment: number | null; principal: number | null; month: string | null }
+export interface PlanLevers { payment: number | null; principal: number | null; month: string | null }
 export type PlanHead =
   | { kind: "budget"; month: string; value: number; range: PlanRange | null }
   | { kind: "date"; month: string | null; early: string | null; late: string | null }
@@ -86,7 +86,7 @@ export interface ProjectPlan {
   need: number | null;
   /** Premier mois où le budget atteint le prix ; null sans prix ou jamais. */
   possible: string | null;
-  /** Rythme d'épargne : max(0, (savings[12] − savings[0]) / 12). */
+  /** Rythme : ce qui est versé chaque mois (l'écart entre l'épargne et l'épargne au repos sur 12 mois, hors intérêts). */
   monthly: number;
   /** Versement mensuel qui comble ce qui manque à la date du projet ; null sans prix, sans date ou rien à combler. */
   monthlyNeeded: number | null;
@@ -151,7 +151,6 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     if (value < 0) {
       const needed = -value * (1 + notaryRate);
       levers = {
-        monthly: ceil10(needed / Math.max(1, kRef)),
         payment: loan && byPayment ? ceil10(paymentFor(principal + needed, loan.rate, loan.months)) : null,
         principal: loan && !byPayment ? ceil10(principal + needed) : null,
         month: possible,
@@ -163,18 +162,17 @@ export function projectPlan(input: PlanInput): ProjectPlan {
   // Ce qu'il faut réunir : prix et frais, moins l'emprunt (plancher 0) ; null sans prix.
   const need = price === null ? null : Math.max(0, price * (1 + notaryRate) - principal);
 
-  // Versement mensuel : ce qu'il faut réunir à la date, moins l'épargne au repos et la revente, sur la valeur acquise d'un euro versé chaque mois.
+  // Valeur acquise d'un euro versé chaque mois pendant n mois, au taux des nouveaux versements.
+  const r = Math.pow(1 + (input.annualRate ?? 0), 1 / 12) - 1;
+  const annuity = (n: number) => (r === 0 ? n : (Math.pow(1 + r, n) - 1) / r);
+  const idleAt = (k: number) => (input.idle ? at(input.idle, k) : at(savings, 0));
+
+  // Versement mensuel : ce qu'il faut réunir à la date, moins l'épargne au repos et la revente.
   let monthlyNeeded: number | null = null;
   if (need !== null && month !== null) {
     const k = kOf(month);
-    const n = Math.max(1, k);
-    const idleAt = input.idle ? at(input.idle, Math.max(0, k)) : at(savings, 0);
-    const missing = need - idleAt - at(resale, Math.max(0, k));
-    if (missing > 0) {
-      const r = Math.pow(1 + (input.annualRate ?? 0), 1 / 12) - 1;
-      const factor = r === 0 ? n : (Math.pow(1 + r, n) - 1) / r;
-      monthlyNeeded = ceil10(missing / factor);
-    }
+    const missing = need - idleAt(Math.max(0, k)) - at(resale, Math.max(0, k));
+    if (missing > 0) monthlyNeeded = ceil10(missing / annuity(Math.max(1, k)));
   }
 
   return {
@@ -189,7 +187,7 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     notary: (price ?? budget(kRef)) * notaryRate,
     now: at(savings, 0) + at(resale, 0),
     possible,
-    monthly: Math.max(0, (at(savings, 12) - at(savings, 0)) / 12),
+    monthly: Math.max(0, (at(savings, 12) - idleAt(12)) / annuity(12)),
     monthlyNeeded,
     need,
     budget,

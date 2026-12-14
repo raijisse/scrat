@@ -68,12 +68,9 @@ export function ProjectHead({ plan, currency, compact }: Props) {
         <span className="ph-fig">{ok ? money(head.value, { signed: true, tone: "pos" }) : money(-head.value, { tone: "neg" })}</span>
       </p>
       {amounts(head.range, true)}
-      {!compact && l && (
+      {!compact && <SavingsLine plan={plan} currency={currency} />}
+      {!compact && l && (l.payment !== null || l.principal !== null || l.month) && (
         <dl className="ph-levers">
-          <div>
-            <dt>Épargne en plus</dt>
-            <dd>{money(l.monthly)}/mois</dd>
-          </div>
           {l.payment !== null && (
             <div>
               <dt>ou mensualité</dt>
@@ -95,5 +92,32 @@ export function ProjectHead({ plan, currency, compact }: Props) {
         </dl>
       )}
     </div>
+  );
+}
+
+/**
+ * Ce qu'il faut verser chaque mois pour tenir la date, et ce qui est versé
+ * aujourd'hui (le même €/mois que la liste des projets). Rien sans l'un ni l'autre.
+ */
+export function SavingsLine({ plan, currency }: { plan: ProjectPlan; currency?: string }) {
+  const needed = plan.monthlyNeeded;
+  const pace = plan.monthly >= 1 ? plan.monthly : null;
+  if (needed === null && pace === null) return null;
+  const perMonth = (v: number) => (
+    <>
+      <Money value={v} currency={currency} />/mois
+    </>
+  );
+  return (
+    <p className="ph-save">
+      {needed !== null ? (
+        <>
+          <span className="ph-save-label">Épargne</span> {perMonth(needed)}
+          {pace !== null && <> · tu mets {perMonth(pace)}</>}
+        </>
+      ) : (
+        <>Tu mets {perMonth(pace as number)}</>
+      )}
+    </p>
   );
 }
