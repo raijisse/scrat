@@ -57,7 +57,10 @@ export interface PlanInput {
   idle?: number[];
   /** Taux annuel des nouveaux versements ; absent : 0. */
   annualRate?: number;
+  /** La même épargne, personne par personne (savings et idle en sont la somme) : le rythme de chacun, à son taux. */
+  shares?: PlanShare[];
 }
+export interface PlanShare { id: string; savings: number[]; idle: number[]; annualRate: number }
 export interface PlanRange { low: number; high: number }
 export interface PlanLevers { payment: number | null; principal: number | null; month: string | null }
 export type PlanHead =
@@ -86,8 +89,13 @@ export interface ProjectPlan {
   need: number | null;
   /** Premier mois où le budget atteint le prix ; null sans prix ou jamais. */
   possible: string | null;
-  /** Rythme : ce qui est versé chaque mois (l'écart entre l'épargne et l'épargne au repos sur 12 mois, hors intérêts). */
+  /** Rythme : ce qui est versé chaque mois (l'écart entre l'épargne et l'épargne au repos sur 12 mois, hors intérêts) ;
+   *  avec des parts par personne, la somme des leurs. */
   monthly: number;
+  /** Épargne retenue aujourd'hui (mois 0), sans la revente. */
+  savingsNow: number;
+  /** Par personne (`shares`) : son épargne retenue aujourd'hui et son rythme ; [] sans parts. */
+  by: { id: string; now: number; monthly: number }[];
   /** Versement mensuel qui comble ce qui manque à la date du projet ; null sans prix, sans date ou rien à combler. */
   monthlyNeeded: number | null;
   /** (savings[k] + resale[k] + principal) / (1 + notaryRate). */
@@ -97,6 +105,12 @@ export interface ProjectPlan {
 }
 
 const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
+
+/** Valeur acquise d'un euro versé chaque mois pendant n mois, au taux annuel donné. */
+function annuityAt(annualRate: number): (n: number) => number {
+  const r = Math.pow(1 + annualRate, 1 / 12) - 1;
+  return (n) => (r === 0 ? n : (Math.pow(1 + r, n) - 1) / r);
+}
 
 /** Moteur d'un projet : budget à chaque mois, date possible, écart, fourchette de taux et leviers. */
 export function projectPlan(input: PlanInput): ProjectPlan {
@@ -162,10 +176,15 @@ export function projectPlan(input: PlanInput): ProjectPlan {
   // Ce qu'il faut réunir : prix et frais, moins l'emprunt (plancher 0) ; null sans prix.
   const need = price === null ? null : Math.max(0, price * (1 + notaryRate) - principal);
 
-  // Valeur acquise d'un euro versé chaque mois pendant n mois, au taux des nouveaux versements.
-  const r = Math.pow(1 + (input.annualRate ?? 0), 1 / 12) - 1;
-  const annuity = (n: number) => (r === 0 ? n : (Math.pow(1 + r, n) - 1) / r);
+  const annuity = annuityAt(input.annualRate ?? 0);
   const idleAt = (k: number) => (input.idle ? at(input.idle, k) : at(savings, 0));
+  /** Versé chaque mois : l'écart à 12 mois avec l'épargne au repos, sans les intérêts du versement. */
+  const paceOf = (s: number[], idle: (k: number) => number, a: (n: number) => number) => Math.max(0, (at(s, 12) - idle(12)) / a(12));
+  const by = (input.shares ?? []).map((x) => ({
+    id: x.id,
+    now: at(x.savings, 0),
+    monthly: paceOf(x.savings, (k) => at(x.idle, k), annuityAt(x.annualRate)),
+  }));
 
   // Versement mensuel : ce qu'il faut réunir à la date, moins l'épargne au repos et la revente.
   let monthlyNeeded: number | null = null;
@@ -187,7 +206,9 @@ export function projectPlan(input: PlanInput): ProjectPlan {
     notary: (price ?? budget(kRef)) * notaryRate,
     now: at(savings, 0) + at(resale, 0),
     possible,
-    monthly: Math.max(0, (at(savings, 12) - idleAt(12)) / annuity(12)),
+    monthly: input.shares ? by.reduce((t, b) => t + b.monthly, 0) : paceOf(savings, idleAt, annuity),
+    savingsNow: at(savings, 0),
+    by,
     monthlyNeeded,
     need,
     budget,

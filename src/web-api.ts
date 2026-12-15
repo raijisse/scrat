@@ -307,6 +307,10 @@ export function setAccountEuroRate(profile: string, accountId: string, rate: num
   return postJson(`/api/account-euro-rate/${profile}`, { account_id: accountId, rate });
 }
 
+export function setAccountForProjects(profile: string, accountId: string, forProjects: boolean | null): Promise<boolean> {
+  return postJson(`/api/account-for-projects/${profile}`, { account_id: accountId, for_projects: forProjects });
+}
+
 export function setAccountAssetClass(
   profile: string,
   accountId: string,

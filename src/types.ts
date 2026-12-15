@@ -59,6 +59,8 @@ export interface Account {
   euro_fund_rate?: number | null;
   /** Compte tenu hors de France : à déclarer au printemps (3916). */
   abroad?: boolean;
+  /** L'argent du compte sert aux projets (format 13) ; absent ou null : selon son type (cf. forProjects). */
+  for_projects?: boolean | null;
 }
 
 export interface Entry {

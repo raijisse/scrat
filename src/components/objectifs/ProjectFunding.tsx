@@ -5,7 +5,7 @@ import { fundingOf } from "../../utils/projectFunding";
 import type { ProjectPlan } from "../../utils/projectPlan";
 import { ymLabel } from "../../utils/projects";
 import { Legend, Money, StackedBar, type BarSegment, type LegendItem } from "../ui";
-import { SavingsLine } from "./ProjectHead";
+import { SavingsLine, type Who } from "./ProjectHead";
 import "./ProjectHead.css";
 import "./ProjectFunding.css";
 
@@ -17,6 +17,7 @@ interface Props {
   /** Revente détaillée : valeur retenue et restant dû au mois du plan ; null sans détail. */
   sale: { value: number; crd: number } | null;
   currency?: string;
+  who?: Who;
 }
 
 /**
@@ -24,7 +25,7 @@ interface Props {
  * épargne) face à ce qu'il faut réunir (prix + frais), ce qui manque, et
  * l'épargne par mois. Le détail du crédit et de la revente s'ouvre au toucher.
  */
-export function ProjectFunding({ project, plan, k, sale, currency }: Props) {
+export function ProjectFunding({ project, plan, k, sale, currency, who }: Props) {
   const [open, setOpen] = useState<"credit" | "resale" | null>(null);
   const f = fundingOf(plan, project.amount ?? null);
   const head = plan.head;
@@ -123,7 +124,7 @@ export function ProjectFunding({ project, plan, k, sale, currency }: Props) {
           <Money value={sale.value} currency={currency} /> − <Money value={sale.crd} currency={currency} /> dû en {ymLabel(plan.refMonth)}
         </p>
       )}
-      <SavingsLine plan={plan} currency={currency} />
+      <SavingsLine plan={plan} currency={currency} who={who} gather={f.toSave !== null ? { toSave: f.toSave, saved: f.saved } : null} />
       {leverParts.length > 0 && (
         <p className="pf-levers">
           {leverParts.map((p, i) => (

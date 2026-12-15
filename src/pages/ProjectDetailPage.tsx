@@ -70,6 +70,8 @@ export function ProjectDetailPage() {
 
   const summaryMembers = members.map((m) => ({ id: m.id, name: m.name, setting: m.setting, apports: apportsOf(m) }));
 
+  const who = { selfId, nameOf: (id: string) => profiles.find((p) => p.id === id)?.name ?? id };
+
   const self: PersonData = people.find((p) => p.profileId === selfId) ?? {
     profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
   };
@@ -95,9 +97,9 @@ export function ProjectDetailPage() {
       />
       <Card>
         {kind === "property" ? (
-          <ProjectFunding project={project} plan={plan} k={k} sale={sale} currency={currency} />
+          <ProjectFunding project={project} plan={plan} k={k} sale={sale} currency={currency} who={who} />
         ) : (
-          <ProjectHead plan={plan} currency={currency} />
+          <ProjectHead plan={plan} currency={currency} who={who} />
         )}
         <BudgetChart plan={plan} months={chartMonths(plan, today)} today={today} target={target} currency={currency} />
       </Card>

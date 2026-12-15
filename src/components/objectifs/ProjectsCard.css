@@ -101,3 +101,19 @@
   font-size: var(--fs-m);
   color: var(--text-secondary);
 }
+.reserve-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.reserve-accounts > legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+  color: var(--text-secondary);
+}

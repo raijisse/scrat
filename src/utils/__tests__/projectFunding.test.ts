@@ -30,6 +30,16 @@ describe("fundingOf", () => {
     expect(f.range!.high).toBeCloseTo(head.range!.high * 1.075, 6);
   });
 
+  it("what savings must gather at the date, and what is saved today", () => {
+    const f = fundingOf(projectPlan({ ...base, price: 600_000, month: "2029-06" }), 600_000);
+    // 645 000 − 378 905 − 50 000
+    expect(Math.round(f.toSave!)).toBe(216_095);
+    expect(f.saved).toBe(200_000);
+    // Le crédit et la revente couvrent tout : rien à réunir par l'épargne.
+    expect(fundingOf(projectPlan({ ...base, price: 300_000, month: "2029-06" }), 300_000).toSave).toBe(0);
+    expect(fundingOf(projectPlan({ ...base, month: "2029-06" }), null).toSave).toBeNull();
+  });
+
   it("a surplus is a negative gap", () => {
     const f = fundingOf(projectPlan({ ...base, price: 500_000, month: "2029-06" }), 500_000);
     expect(f.gap!).toBeLessThan(0);

@@ -53,6 +53,9 @@
 .ph-save-label {
   color: var(--text-secondary);
 }
+.ph-who {
+  white-space: nowrap;
+}
 .ph-save .num.num {
   font-size: inherit;
 }

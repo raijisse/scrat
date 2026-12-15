@@ -14,6 +14,10 @@ export interface Funding {
   savings: number;
   /** total − (crédit + revente + épargne) : > 0 il manque, < 0 ça passe ; null sans prix. */
   gap: number | null;
+  /** Ce que l'épargne doit réunir à la date : total − crédit − revente (plancher 0) ; null sans prix. */
+  toSave: number | null;
+  /** Épargne retenue aujourd'hui. */
+  saved: number;
   /** Fourchette du surplus en argent (taux ±1, positif : ça passe) ; null sans fourchette. */
   range: PlanRange | null;
 }
@@ -25,5 +29,6 @@ export function fundingOf(plan: ProjectPlan, price: number | null): Funding {
   const head = plan.head;
   const fees = price !== null && price > 0 ? 1 + plan.notary / price : 1;
   const range = head?.kind === "gap" && head.range ? { low: head.range.low * fees, high: head.range.high * fees } : null;
-  return { price, notary: plan.notary, total, loan: plan.principal, resale: plan.resale, savings: plan.savings, gap, range };
+  const toSave = total === null ? null : Math.max(0, total - plan.principal - plan.resale);
+  return { price, notary: plan.notary, total, loan: plan.principal, resale: plan.resale, savings: plan.savings, gap, toSave, saved: plan.savingsNow, range };
 }

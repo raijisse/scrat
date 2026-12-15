@@ -1744,6 +1744,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       a.euro_fund_rate = rate;
       return true;
     },
+    set_account_for_projects: ({ profileId, accountId, forProjects }) => {
+      const a = profileData(profileId || current).accounts.find((x) => x.id === accountId);
+      if (!a) return false;
+      a.for_projects = forProjects;
+      return true;
+    },
     set_account_asset_class: ({ profileId, accountId, assetClass }) => {
       const a = profileData(profileId || current).accounts.find((x) => x.id === accountId);
       if (!a) return false;

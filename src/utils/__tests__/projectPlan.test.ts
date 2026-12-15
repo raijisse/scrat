@@ -208,6 +208,25 @@ describe("curves", () => {
     const savings = idle.map((v, k) => v + (500 * (Math.pow(1 + rm, k) - 1)) / rm);
     expect(projectPlan({ ...base, savings, idle, annualRate: 0.04 }).monthly).toBeCloseTo(500, 6);
   });
+  it("shares_each_person_at_their_own_rate_the_rhythm_is_the_sum", () => {
+    // Régis : 1 000 €/mois placés à 5 % sur 30 000 € ; Eva : des parts de 350 €/mois, sans rendement, sur 20 000 €.
+    const rm = Math.pow(1.05, 1 / 12) - 1;
+    const regisIdle = Array.from({ length: 1201 }, (_, k) => 30_000 * Math.pow(1 + rm, k));
+    const regis = { id: "regis", idle: regisIdle, savings: regisIdle.map((v, k) => v + (1_000 * (Math.pow(1 + rm, k) - 1)) / rm), annualRate: 0.05 };
+    const eva = { id: "eva", idle: flat(20_000), savings: Array.from({ length: 1201 }, (_, k) => 20_000 + 350 * k), annualRate: 0 };
+    const add = (a: number[], b: number[]) => a.map((v, k) => v + b[k]);
+    const p = projectPlan({ ...base, savings: add(regis.savings, eva.savings), idle: add(regis.idle, eva.idle), annualRate: 0.05, shares: [regis, eva] });
+    expect(p.by.map((b) => b.id)).toEqual(["regis", "eva"]);
+    expect(p.by[0].now).toBeCloseTo(30_000, 6);
+    expect(p.by[0].monthly).toBeCloseTo(1_000, 6);
+    expect(p.by[1]).toEqual({ id: "eva", now: 20_000, monthly: 350 });
+    expect(p.monthly).toBeCloseTo(1_350, 6);
+    expect(p.savingsNow).toBeCloseTo(50_000, 6);
+    // Sans parts par personne : personne, et l'épargne d'aujourd'hui quand même.
+    const q = projectPlan(base);
+    expect(q.by).toEqual([]);
+    expect(q.savingsNow).toBe(200_000);
+  });
   it("idle_streams_floor_the_net_flow", () => {
     const l = (monthly: number) => ({ balance: 10, monthly, rate: 0.02, ceiling: null });
     const s = (savingsMonthly: number, livrets?: ReturnType<typeof l>[]) => ({ financialStart: 1, savingsMonthly, realEstateStart: 2, realEstateMonthly: 5, annualRate: 0.03, ...(livrets ? { livrets } : {}) });

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useWriteProfile } from "../../ScopeContext";
-import type { PersonData } from "../../utils/projects";
+import { forProjects, type PersonData } from "../../utils/projects";
 import { FinishProjectSheet } from "./FinishProjectSheet";
 import { ProjectSheet } from "./ProjectSheet";
 import { ProjectsCard } from "./ProjectsCard";
@@ -26,6 +26,7 @@ export function ProjectsSection({ currency }: { currency?: string }) {
     profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
   };
   const reserve = isFoyer ? people.reduce((t, p) => t + p.reserve, 0) : self.reserve;
+  const outside = (isFoyer ? people : [self]).flatMap((p) => p.accounts.filter((a) => !forProjects(a)).map((a) => a.label));
   const close = () => setOpen(null);
   const split = view.people[selfId] ?? { accounts: {}, shortfall: { livrets: 0, byAccount: {} } };
   const hasPartner = people.some((p) => p.profileId !== selfId);
@@ -41,6 +42,7 @@ export function ProjectsSection({ currency }: { currency?: string }) {
         selfId={selfId}
         isFoyer={isFoyer}
         reserve={reserve}
+        outside={outside}
         write={write}
         currency={currency}
         onNew={() => setOpen({ kind: "new" })}
@@ -48,7 +50,7 @@ export function ProjectsSection({ currency }: { currency?: string }) {
         onDone={(key) => setOpen({ kind: "done", key })}
         onReserve={() => setOpen({ kind: "reserve" })}
       />
-      {open?.kind === "reserve" && <ReserveSheet amount={reserve} profileId={selfId} onClose={close} onSaved={refresh} />}
+      {open?.kind === "reserve" && <ReserveSheet amount={reserve} profileId={selfId} accounts={self.accounts} onClose={close} onSaved={refresh} />}
       {(open?.kind === "new" || editing) && (
         <ProjectSheet
           line={editing}

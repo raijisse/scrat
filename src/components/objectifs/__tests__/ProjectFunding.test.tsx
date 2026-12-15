@@ -15,6 +15,7 @@ const house = (o: Partial<Project> = {}): Project => ({
   done_at: null, modified_at: "2026-12-01T00:00:00Z", loan: LOAN, notary_rate: 0.075, sale: { profile_id: "camille", property_id: "appart" }, ...o,
 });
 const k = 30; // décembre 2026 → juin 2029
+const who = { selfId: "regis", nameOf: (id: string) => ({ regis: "Régis", eva: "Eva" })[id] ?? id };
 /** Texte sans espaces : Money sépare le chiffre et « € » par le CSS. */
 const text = () => (document.body.textContent ?? "").replace(/[\s  ]+/g, "");
 
@@ -73,6 +74,36 @@ describe("ProjectFunding", () => {
     expect(screen.queryByRole("button", { name: "Crédit" })).toBeNull();
     expect(text()).not.toContain("Revente");
     expect(text()).toContain("Épargne200k€");
+  });
+
+  it("what savings must gather, what is saved today, and who puts what each month", () => {
+    const regis = { id: "regis", idle: flat(120_000), savings: Array.from({ length: 1201 }, (_, i) => 120_000 + 1_000 * i), annualRate: 0 };
+    const eva = { id: "eva", idle: flat(80_000), savings: Array.from({ length: 1201 }, (_, i) => 80_000 + 350 * i), annualRate: 0 };
+    const add = (a: number[], b: number[]) => a.map((v, i) => v + b[i]);
+    const p = plan({ price: 600_000, month: "2029-06", savings: add(regis.savings, eva.savings), idle: add(regis.idle, eva.idle), shares: [eva, regis] });
+    render(<ProjectFunding project={house()} plan={p} k={k} sale={null} currency="EUR" who={who} />);
+    // 645 000 − 378 905 − 50 000 ; 120 000 + 80 000 aujourd'hui.
+    expect(text()).toContain("Épargneàréunir216k€·vousavez200k€");
+    expect(text()).toContain("vousmettez1350€/mois(toi1000€,Eva350€)");
+  });
+
+  it("one person alone: « tu » when it is you, the name otherwise", () => {
+    const one = (id: string) =>
+      plan({ price: 600_000, month: "2029-06", savings: Array.from({ length: 1201 }, (_, i) => 200_000 + 500 * i), idle: flat(200_000),
+        shares: [{ id, idle: flat(200_000), savings: Array.from({ length: 1201 }, (_, i) => 200_000 + 500 * i), annualRate: 0 }] });
+    const { unmount } = render(<ProjectFunding project={house()} plan={one("regis")} k={k} sale={null} currency="EUR" who={who} />);
+    expect(text()).toContain("tuas200k€");
+    expect(text()).toContain("tumets500€/mois");
+    expect(text()).not.toContain("(toi");
+    unmount();
+    render(<ProjectFunding project={house()} plan={one("eva")} k={k} sale={null} currency="EUR" who={who} />);
+    expect(text()).toContain("Evaa200k€");
+    expect(text()).toContain("Evamet500€/mois");
+  });
+
+  it("loan and resale cover everything: no savings to gather", () => {
+    render(<ProjectFunding project={house({ amount: 300_000 })} plan={plan({ price: 300_000, month: "2029-06" })} k={k} sale={null} currency="EUR" />);
+    expect(text()).not.toContain("àréunir");
   });
 
   it("discreet mode: no amount is visible", () => {
