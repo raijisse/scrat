@@ -137,6 +137,13 @@ struct SetAccountEuroRatePayload {
 }
 
 #[derive(Deserialize)]
+struct SetAccountForProjectsPayload {
+    account_id: String,
+    /// null : selon le type du compte.
+    for_projects: Option<bool>,
+}
+
+#[derive(Deserialize)]
 struct AddAccountPayload {
     label: String,
     envelope_type: storage::EnvelopeType,
@@ -780,6 +787,16 @@ async fn post_account_euro_rate(
     Json(payload): Json<SetAccountEuroRatePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::ops::set_account_euro_rate(&*ctx.store, &profile, &payload.account_id, payload.rate)
+        .map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
+async fn post_account_for_projects(
+    AxumState(ctx): AxumState<AppCtx>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAccountForProjectsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::ops::set_account_for_projects(&*ctx.store, &profile, &payload.account_id, payload.for_projects)
         .map_err(storage_err)?;
     Ok(Json(updated))
 }
@@ -1595,6 +1612,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
         .route("/api/account-asset-class/{profile}", post(post_account_asset_class))
         .route("/api/account-euro-rate/{profile}", post(post_account_euro_rate))
+        .route("/api/account-for-projects/{profile}", post(post_account_for_projects))
         .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
         .route("/api/ultimate-target/{profile}", axum::routing::delete(delete_ultimate_target))
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))

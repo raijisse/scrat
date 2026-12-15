@@ -20,6 +20,11 @@ export function inReserve(a: Pick<Account, "envelope_type" | "asset_class">): bo
   return a.envelope_type === "other" && a.asset_class === "cash";
 }
 
+/** L'argent du compte sert aux projets : le choix de la personne, sinon tout compte sauf un PER (retraite). */
+export function forProjects(a: Pick<Account, "envelope_type" | "for_projects">): boolean {
+  return a.for_projects ?? a.envelope_type !== "per";
+}
+
 /** Clé d'un projet, de la même forme que les ids du foyer (« profil:id »). */
 export function projectKey(profileId: string, projectId: string): string {
   return `${profileId}:${projectId}`;

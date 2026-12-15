@@ -47,8 +47,9 @@ pub const DB_FILE: &str = "scrat.db";
 /// v7 = périmètre 0.4 (une seule étape pour tous les lots, cf. `DDL_V7`),
 /// v8 = abonnements de consommation, v9 = projets et réserve, v10 = projets
 /// sans date, terminés, et parts mises de côté, v11 = titres suivis et alertes
-/// de prix.
-pub const DDL_VERSION: u32 = 12;
+/// de prix, v12 = types de projet, financement, épinglage, v13 = comptes qui
+/// servent aux projets.
+pub const DDL_VERSION: u32 = 13;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -694,6 +695,12 @@ UPDATE profile_settings SET pinned_project_id = 'objectif-patrimoine'
       AND EXISTS (SELECT 1 FROM projects p WHERE p.profile_id = profile_settings.profile_id AND p.id = 'objectif-patrimoine' AND p.kind = 'net_worth');
 "#;
 
+/// DDL v13 : `accounts.for_projects`, l'argent du compte sert aux projets
+/// (1) ou non (0) ; NULL, partout avant : selon le type du compte.
+const DDL_V13: &str = r#"
+ALTER TABLE accounts ADD COLUMN for_projects INTEGER CHECK (for_projects IS NULL OR for_projects IN (0, 1));
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -709,6 +716,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (10, "v10 : projets sans date, terminés, parts", DDL_V10),
     (11, "v11 : titres suivis et alertes de prix", DDL_V11),
     (12, "v12 : types de projet, financement, épinglage", DDL_V12),
+    (13, "v13 : comptes qui servent aux projets", DDL_V13),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1413,7 +1421,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.accounts = c
         .prepare_cached(
             "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
-                    needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate
+                    needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate, for_projects
              FROM accounts WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1433,6 +1441,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 euro_fund_rate: r.get(13)?,
                 modified_at: col(r, 11)?,
                 abroad: r.get(12)?,
+                for_projects: r.get(14)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1898,8 +1907,9 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut account = tx.prepare_cached(
             "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
-                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate,
+                 for_projects)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         )?;
         let mut target = tx.prepare_cached(
             "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
@@ -1922,6 +1932,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 text(&a.modified_at)?,
                 a.abroad,
                 a.euro_fund_rate,
+                a.for_projects,
             ])?;
             for (year, value) in &a.target_history {
                 target.execute(params![profile, a.id, year, value])?;
@@ -2563,7 +2574,7 @@ mod tests {
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
-                 needs_typing legacy_category asset_class modified_at abroad euro_fund_rate",
+                 needs_typing legacy_category asset_class modified_at abroad euro_fund_rate for_projects",
             ),
             ("allocation_targets", "profile_id ord asset_class pct"),
             ("badges", "profile_id badge_id unlocked_at"),
@@ -2928,10 +2939,39 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant la v13 (format ≤ 12) : chaque compte suit son type.
+    fn pre_v13(mut d: AppData) -> AppData {
+        for a in &mut d.accounts {
+            a.for_projects = None;
+        }
+        d
+    }
+
+    /// Un format 12 passe en 13 : chaque compte suit son type ; un choix s'écrit ensuite.
+    #[test]
+    fn v13_upgrade_from_v12_keeps_accounts_on_their_type() {
+        let dir = TempDir::new("sqlite-upgrade-v12");
+        let mut expected = old_base(dir.path(), 12, |s| ops::replace_data(s, "eva", pre_v13(rich_data())).unwrap());
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v12-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format courant");
+        assert!(read.accounts.iter().all(|a| a.for_projects.is_none()));
+        let per = read.accounts.iter().find(|a| a.envelope_type == crate::storage::EnvelopeType::Per).unwrap().id.clone();
+        assert!(ops::set_account_for_projects(&s, "eva", &per, Some(true)).unwrap());
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().accounts.iter().find(|a| a.id == per).unwrap().for_projects, Some(true));
+    }
+
     /// Données représentables avant la v12 (format ≤ 11) : projets d'un seul type,
     /// sans épingle. Sans cible patrimoniale : la montée la convertirait en projet,
     /// ce que seuls les tests v12 observent (ils la remettent).
-    fn pre_v12(mut d: AppData) -> AppData {
+    fn pre_v12(d: AppData) -> AppData {
+        let mut d = pre_v13(d);
         d.pinned_project = None;
         d.ultimate_target = None;
         d.projects.retain(|p| p.kind == ProjectKind::Other && p.amount.is_some());

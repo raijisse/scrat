@@ -792,7 +792,7 @@ mod tests {
             needs_typing: false,
             legacy_category: None, euro_fund_rate: None,
             asset_class: None,
-            abroad: false,
+            abroad: false, for_projects: None,
             modified_at: epoch(),
         });
         data.positions.push(crate::storage::model::Position {

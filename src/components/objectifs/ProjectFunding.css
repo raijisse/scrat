@@ -1,0 +1,35 @@
+.pf {
+  gap: 8px;
+}
+.pf-total,
+.pf-detail,
+.pf-levers {
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.pf-total .num.num,
+.pf-detail .num.num,
+.pf-levers .num.num {
+  font-size: inherit;
+  color: var(--text-primary);
+}
+.pf-bar {
+  margin-top: 4px;
+}
+.pf .pf-legend {
+  margin-top: 2px;
+}
+.pf-tap {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pf-tap[aria-expanded="true"] {
+  color: var(--text-primary);
+}

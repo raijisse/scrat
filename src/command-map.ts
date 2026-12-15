@@ -104,6 +104,8 @@ export interface CommandMap {
   set_account_asset_class: { profileId?: string; accountId: string; assetClass?: AssetClass | null };
   /** Taux annuel du fonds euros d'une AV ou d'un PER, en décimal ; null : aucun. */
   set_account_euro_rate: { profileId?: string; accountId: string; rate: number | null };
+  /** L'argent du compte sert aux projets ; null : selon son type (un PER non). */
+  set_account_for_projects: { profileId?: string; accountId: string; forProjects: boolean | null };
 
   // properties : un bien commun = une copie par propriétaire, reliées par le
   // libellé normalisé ; le serveur tient toutes les copies en une écriture.
@@ -253,6 +255,7 @@ export const WEB_COMMANDS = [
   "set_account_envelope",
   "set_account_asset_class",
   "set_account_euro_rate",
+  "set_account_for_projects",
   "add_property",
   "get_property_owners",
   "update_property",

@@ -4,32 +4,6 @@
 .pd-page > .ui-ph + * {
   margin-top: 28px;
 }
-.pd-fund {
-  margin: 0;
-}
-.pd-fund-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 16px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border);
-}
-.pd-fund-row:first-child {
-  border-top: 0;
-}
-.pd-fund dt {
-  color: var(--text-secondary);
-}
-.pd-fund dd {
-  margin: 0;
-  text-align: right;
-}
-.pd-fund-total dt,
-.pd-fund-total dd {
-  color: var(--text-primary);
-  font-weight: var(--fw-strong);
-}
 .pd-rate {
   display: inline-block;
   color: var(--text-secondary);

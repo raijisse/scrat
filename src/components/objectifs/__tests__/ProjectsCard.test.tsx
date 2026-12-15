@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import type { Project } from "../../../types";
+import type { Account, Project } from "../../../types";
 import { projectsView, type PersonData, type ProjectLine, type ProjectsView } from "../../../utils/projects";
 
 const invokeMock = vi.fn();
@@ -198,7 +198,7 @@ describe("ProjectsCard, second engine", () => {
   });
   it("a net worth with an amount and no date: possible date · rhythm", () => {
     const p = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
-    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: growing, idle: flat(100_000), resale: [] }) });
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: growing, idle: flat(150_000), resale: [] }) });
     expect(text()).toContain("févr.2031·2000€/mois");
   });
   it("an engine line without its plan yet: « … », no figure", () => {
@@ -232,7 +232,7 @@ describe("ReserveSheet", () => {
     invokeMock.mockResolvedValue(15000);
     const onSaved = vi.fn();
     const onClose = vi.fn();
-    render(<ReserveSheet amount={20000} profileId="camille" onClose={onClose} onSaved={onSaved} />);
+    render(<ReserveSheet amount={20000} profileId="camille" accounts={[]} onClose={onClose} onSaved={onSaved} />);
     const input = screen.getByRole("textbox", { name: "Réserve" });
     expect(input).toHaveValue("20000");
     fireEvent.change(input, { target: { value: "15 000" } });
@@ -240,5 +240,37 @@ describe("ReserveSheet", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_project_reserve", { profileId: "camille", amount: 15000 }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onSaved).toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith("set_account_for_projects", expect.anything());
+  });
+
+  const account = (id: string, label: string, envelope_type: Account["envelope_type"], for_projects?: boolean | null) =>
+    ({ id, label, envelope_type, for_projects, initial_balance: 0, target: 0, color: "", target_history: {} }) as Account;
+
+  it("the accounts for projects are ticked, a PER not; only a change is written, back to its type as null", async () => {
+    invokeMock.mockResolvedValue(true);
+    const accounts = [account("pea", "PEA", "pea"), account("per", "PER", "per"), account("av", "Assurance vie", "assurance_vie", false)];
+    render(<ReserveSheet amount={20000} profileId="camille" accounts={accounts} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByRole("group", { name: "Pour les projets" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "PEA" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "PER" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Assurance vie" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "PER" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Assurance vie" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
+    expect(invokeMock).toHaveBeenCalledWith("set_account_for_projects", { profileId: "camille", accountId: "per", forProjects: true });
+    // L'assurance vie revient à son type (oui) : plus de choix stocké.
+    expect(invokeMock).toHaveBeenCalledWith("set_account_for_projects", { profileId: "camille", accountId: "av", forProjects: null });
+    expect(invokeMock).not.toHaveBeenCalledWith("set_project_reserve", expect.anything());
+  });
+});
+
+describe("ProjectsCard, accounts out of projects", () => {
+  it("names the one account beside the reserve, counts several, and shows them read-only too", () => {
+    const { unmount } = render(<ProjectsCard view={view()} selfId="camille" isFoyer={false} reserve={20000} outside={["PER"]} write={canWrite} {...handlers()} />);
+    expect(screen.getByRole("button", { name: /Réserve/ })).toHaveTextContent(/\+ PER$/);
+    unmount();
+    render(<ProjectsCard view={view()} selfId="camille" isFoyer reserve={0} outside={["PER", "PER Eva"]} write={readOnly} {...handlers()} />);
+    expect(text()).toContain("Réserve0€+2comptes");
   });
 });

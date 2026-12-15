@@ -123,7 +123,7 @@ mod tests {
         let pea = Account {
             id: "pea".into(), label: "PEA".into(), initial_balance: 0.0, target: 0.0, color: "#000".into(),
             target_history: HashMap::new(), total_deposits: Some(0.0), envelope_type: EnvelopeType::Pea, opening_date: None,
-            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, modified_at: epoch(), abroad: false,
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, modified_at: epoch(), abroad: false, for_projects: None,
         };
         ops::replace_data(s, "camille", AppData { accounts: vec![pea], positions: vec![line], ..AppData::empty() }).unwrap();
     }

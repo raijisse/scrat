@@ -60,6 +60,8 @@ beforeEach(() => {
     ...structuredClone(camilleRaw as unknown as DashboardData),
     projects: [house()], project_parts: [], project_reserve: 0, pinned_project: { project_profile_id: null, project_id: "maison" },
   };
+  // Son PER sert aux projets : les tests comptent toute son épargne (le PER à part a les siens).
+  camille.accounts.find((a) => a.id === "per")!.for_projects = true;
   sam = { ...structuredClone(samRaw as unknown as DashboardData), projects: [], project_parts: [], project_reserve: 0, pinned_project: null };
   samFails = false;
   invokeMock.mockReset();
@@ -149,6 +151,47 @@ describe("useProjectPlans", () => {
     sam.project_parts = [part("camille", "maison", 4_000)];
     const { plans } = await plansNow();
     expect(savingsAt0(plans["camille:maison"])).toBeCloseTo(camille.net_worth.total_savings + 4_000, 2);
+  });
+
+  it("each person's share: the pinner's savings, the partner's parts at no rate; the rhythm is their sum", async () => {
+    camille.projects = [house({ shared: true })];
+    sam.project_parts = [{ ...part("camille", "maison", 4_000), monthly: 350 }];
+    const { plans } = await plansNow();
+    const plan = plans["camille:maison"];
+    expect(plan.by.map((b) => b.id)).toEqual(["camille", "sam"]);
+    expect(plan.by[0].now).toBeCloseTo(camille.net_worth.total_savings, 2);
+    expect(plan.by[1]).toEqual({ id: "sam", now: 4_000, monthly: 350 });
+    expect(plan.monthly).toBeCloseTo(plan.by[0].monthly + 350, 6);
+    expect(plan.savingsNow).toBeCloseTo(camille.net_worth.total_savings + 4_000, 2);
+  });
+
+  it("a PER stays out of projects by default: neither its balance nor its contributions", async () => {
+    const all = (await plansNow()).plans["camille:maison"];
+    camille.accounts.find((a) => a.id === "per")!.for_projects = null;
+    const plan = (await plansNow()).plans["camille:maison"];
+    const per = camille.projection.per_account.find((a) => a.account_id === "per")!;
+    expect(savingsAt0(plan)).toBeCloseTo(camille.net_worth.total_savings - per.current_balance, 2);
+    expect(plan.by[0].now).toBeCloseTo(camille.net_worth.total_savings - per.current_balance, 2);
+    expect(all.by[0].monthly - plan.by[0].monthly).toBeCloseTo(per.monthly_avg_contribution, 0);
+  });
+
+  it("any account set out of projects is left out (assurance vie), like a PER", async () => {
+    const all = (await plansNow()).plans["camille:maison"];
+    camille.accounts.find((a) => a.id === "av")!.for_projects = false;
+    const plan = (await plansNow()).plans["camille:maison"];
+    const av = camille.projection.per_account.find((a) => a.account_id === "av")!;
+    expect(savingsAt0(all) - savingsAt0(plan)).toBeCloseTo(av.current_balance, 2);
+    expect(all.by[0].monthly - plan.by[0].monthly).toBeCloseTo(av.monthly_avg_contribution, 0);
+  });
+
+  it("parts held on an account out of projects: another project's don't lower the pinned savings, the pinned project's own count", async () => {
+    camille.accounts.find((a) => a.id === "per")!.for_projects = false;
+    const bare = savingsAt0((await plansNow()).plans["camille:maison"]);
+    camille.projects = [house(), montre];
+    camille.project_parts = [{ ...part("camille", "montre", 1_000), account_id: "per" }];
+    expect(savingsAt0((await plansNow()).plans["camille:maison"])).toBeCloseTo(bare, 2);
+    camille.project_parts = [{ ...part("camille", "maison", 1_000), account_id: "per" }];
+    expect(savingsAt0((await plansNow()).plans["camille:maison"])).toBeCloseTo(bare + 1_000, 2);
   });
 
   it("ignores a pin on a done project, or on another's project that isn't shared (Review Focus 5)", async () => {

@@ -166,6 +166,10 @@ pub struct Account {
     /// Compte tenu hors de France : à déclarer chaque printemps (formulaire 3916).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub abroad: bool,
+    /// L'argent du compte peut servir aux projets (v13) ; None : selon son type,
+    /// un PER non (retraite), tout autre compte oui.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_projects: Option<bool>,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -651,7 +655,8 @@ pub struct Operation {
 /// v10 : projets sans date, terminés (status, done_at) et parts mises de côté (project_parts).
 /// v11 : titres suivis (watchlist) et alertes de prix (price_alerts).
 /// v12 : types de projet, financement, épinglage.
-pub const SCHEMA_VERSION: u32 = 12;
+/// v13 : comptes qui servent aux projets (`Account.for_projects`).
+pub const SCHEMA_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -808,7 +813,7 @@ impl AppData {
         let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
             id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, abroad: false, modified_at: epoch(),
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, abroad: false, for_projects: None, modified_at: epoch(),
         };
         AppData {
             accounts: vec![
@@ -870,6 +875,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
             data.pinned_project = Some(ProjectPin { project_profile_id: None, project_id: OBJECTIVE_PROJECT_ID.into() });
         }
     }
+    // 12 → 13: every account follows its type for projects (serde default None).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1281,7 +1287,7 @@ mod tests {
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
             legacy_category: Some(category.into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
-            abroad: false,
+            abroad: false, for_projects: None,
         }
     }
 
@@ -1715,6 +1721,20 @@ mod tests {
     }
 
     #[test]
+    fn a_v12_file_reads_as_v13_with_every_account_following_its_type() {
+        let v12 = r#"{"schema_version":12,"accounts":[{"id":"per","label":"PER","initial_balance":0,"target":0,"color":"","envelope_type":"per"}],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v12).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+        assert_eq!(d.accounts[0].for_projects, None);
+        // Sans choix, rien d'écrit : le fichier reste celui d'avant.
+        assert!(!serde_json::to_string(&d.accounts[0]).unwrap().contains("for_projects"));
+        d.accounts[0].for_projects = Some(true);
+        let back: Account = serde_json::from_str(&serde_json::to_string(&d.accounts[0]).unwrap()).unwrap();
+        assert_eq!(back.for_projects, Some(true));
+    }
+
+    #[test]
     fn a_v6_data_file_reads_as_v7_without_accounts_abroad() {
         let v6 = r#"{"schema_version":6,"accounts":[{"id":"cto","label":"CTO","initial_balance":0,"target":0,"color":"","envelope_type":"cto"}],"entries":[],"objective_deadline":"2026-12-31"}"#;
         let mut d: AppData = serde_json::from_str(v6).unwrap();
@@ -1887,7 +1907,7 @@ mod tests {
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
             legacy_category: Some("safe".into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
-            abroad: false,
+            abroad: false, for_projects: None,
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).

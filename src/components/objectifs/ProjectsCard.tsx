@@ -16,6 +16,8 @@ interface Props {
   isFoyer: boolean;
   /** Réserve de précaution (somme des personnes en foyer). */
   reserve: number;
+  /** Comptes qui ne servent pas aux projets (libellés), à côté de la réserve. */
+  outside?: string[];
   write: Pick<WriteProfile, "canWrite">;
   onNew: () => void;
   onEdit: (key: string) => void;
@@ -31,17 +33,20 @@ interface Props {
  * (le €/mois qui tient la date) ; les autres, leur rythme et leur retard.
  * La vue foyer se lit seulement.
  */
-export function ProjectsCard({ view, plans = {}, onOpen, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
+export function ProjectsCard({ view, plans = {}, onOpen, selfId, isFoyer, reserve, outside = [], write, onNew, onEdit, onDone, onReserve, currency }: Props) {
   const empty = view.projects.length === 0;
-  // La réserve se règle même sans projet ; en lecture, seulement si elle existe.
+  // Ce que les projets ne touchent pas : la réserve, puis le compte à part (ou leur nombre).
+  const kept = (
+    <>
+      Réserve <Money value={reserve} currency={currency} />
+      {outside.length > 0 && ` + ${outside.length === 1 ? outside[0] : `${outside.length} comptes`}`}
+    </>
+  );
+  // La réserve se règle même sans projet ; en lecture, seulement s'il y a quelque chose à part.
   const reserveNode = write.canWrite ? (
-    <Button variant="ghost" onClick={onReserve}>
-      Réserve <Money value={reserve} currency={currency} />
-    </Button>
-  ) : reserve > 0 ? (
-    <span className="projects-reserve">
-      Réserve <Money value={reserve} currency={currency} />
-    </span>
+    <Button variant="ghost" onClick={onReserve}>{kept}</Button>
+  ) : reserve > 0 || outside.length > 0 ? (
+    <span className="projects-reserve">{kept}</span>
   ) : undefined;
   return (
     <Card className="projects-card">
