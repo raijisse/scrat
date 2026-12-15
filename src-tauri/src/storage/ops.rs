@@ -290,6 +290,25 @@ pub fn set_account_asset_class(
     })
 }
 
+/// L'argent du compte sert aux projets (Some(true)), non (Some(false)), ou
+/// selon son type (None : un PER non, tout autre compte oui).
+pub fn set_account_for_projects(
+    store: &dyn Store,
+    profile: &str,
+    account_id: &str,
+    for_projects: Option<bool>,
+) -> Result<bool, StorageError> {
+    write_with(store, |uow| {
+        if !uow.data(profile)?.accounts.iter().any(|a| a.id == account_id) {
+            return Ok(false);
+        }
+        let account = uow.data_mut(profile)?.accounts.iter_mut().find(|a| a.id == account_id).expect("compte vérifié");
+        account.for_projects = for_projects;
+        account.modified_at = Utc::now();
+        Ok(true)
+    })
+}
+
 /// Taux annuel du fonds euros d'une assurance-vie ou d'un PER (None : aucun).
 /// Un taux se lit en décimal (0,025 = 2,5 %) et reste dans [0 ; 20 %] : au-delà,
 /// c'est une saisie en pourcents prise pour un décimal.
@@ -536,7 +555,7 @@ pub fn add_account(
             legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             modified_at: Utc::now(),
-            abroad: false,
+            abroad: false, for_projects: None,
         };
         data.accounts.push(account.clone());
         Ok(account)

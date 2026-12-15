@@ -489,7 +489,7 @@ mod tests {
             legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             modified_at: epoch(),
-            abroad: false,
+            abroad: false, for_projects: None,
         }
     }
 

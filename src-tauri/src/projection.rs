@@ -354,7 +354,7 @@ mod tests {
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
                 target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-                abroad: false,
+                abroad: false, for_projects: None,
             }],
             entries,
             properties: vec![],
@@ -570,7 +570,7 @@ mod tests {
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
             needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-            abroad: false,
+            abroad: false, for_projects: None,
         }
     }
 

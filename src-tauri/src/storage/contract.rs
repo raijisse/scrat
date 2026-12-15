@@ -231,6 +231,7 @@ contract!(
     seen_insights_persist,
     euro_fund_rate_and_typed_prices_persist,
     lot_a_fields_persist,
+    account_for_projects_persists,
 );
 
 // ---------------------------------------------------------------------------
@@ -264,7 +265,7 @@ pub(crate) fn rich_data() -> AppData {
         legacy_category: None, euro_fund_rate: None,
         asset_class: None,
         modified_at: epoch(),
-        abroad: false,
+        abroad: false, for_projects: None,
     };
     let entry = |id: &str, account_id: &str, date: NaiveDate, contribution: f64, balance: f64| Entry {
         id: id.into(),
@@ -292,6 +293,7 @@ pub(crate) fn rich_data() -> AppData {
     livret.color = String::new();
     let mut per = account("0-per", "PER");
     per.envelope_type = EnvelopeType::Per;
+    per.for_projects = Some(true);
     per.total_deposits = Some(-0.0);
     per.asset_class = Some(AssetClass::FundsEuro);
     per.euro_fund_rate = Some(0.025);
@@ -1099,6 +1101,24 @@ fn euro_fund_rate_and_typed_prices_persist(h: &dyn Harness) {
 
     assert!(ops::set_account_euro_rate(s, "eva", &av.id, None).unwrap());
     assert_eq!(h.reopen().load_data("eva").unwrap().accounts.iter().find(|a| a.id == av.id).unwrap().euro_fund_rate, None);
+}
+
+/// v13 : un compte sert aux projets, non, ou selon son type (None) ; un compte inconnu n'écrit rien.
+fn account_for_projects_persists(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    let per = ops::add_account(s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
+    assert_eq!(per.for_projects, None);
+    let read = || h.reopen().load_data("eva").unwrap().accounts[0].for_projects;
+    assert!(ops::set_account_for_projects(s, "eva", &per.id, Some(true)).unwrap());
+    assert_eq!(read(), Some(true));
+    assert!(ops::set_account_for_projects(s, "eva", &per.id, Some(false)).unwrap());
+    assert_eq!(read(), Some(false));
+    let before = h.fingerprint();
+    assert!(!ops::set_account_for_projects(s, "eva", "zzz", Some(true)).unwrap());
+    assert_eq!(h.fingerprint(), before, "compte inconnu : aucune écriture");
+    assert!(ops::set_account_for_projects(s, "eva", &per.id, None).unwrap());
+    assert_eq!(read(), None);
 }
 
 fn seen_insights_persist(h: &dyn Harness) {
