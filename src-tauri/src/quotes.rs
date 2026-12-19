@@ -52,53 +52,59 @@ pub(crate) fn classify(
     (missing, stale)
 }
 
-/// Thin listings (e.g. Stuttgart .SG tickers) return a chart response whose
-/// `timestamp` array is absent, causing the yahoo_finance_api crate's
-/// deserializer to fail before we can even call `last_quote()`.  This helper
-/// fetches the raw JSON and extracts `regularMarketPrice`, `chartPreviousClose`,
-/// and `currency` directly from the chart metadata object.
-async fn fetch_quote_from_raw_meta(
-    ticker: &str,
-) -> Option<QuoteData> {
-    let enc = encode(ticker);
-    let url = format!(
-        "https://query1.finance.yahoo.com/v8/finance/chart/{}?symbol={}&interval=1d&range=1d",
-        enc, enc,
-    );
-    let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .ok()?;
-    let json: serde_json::Value = client.get(&url).send().await.ok()?.json().await.ok()?;
+/// PUR/TESTABLE : lit le cours d'une réponse `v8/finance/chart` de Yahoo.
+///
+/// Le cours est `regularMarketPrice` (ce que Yahoo affiche) : après la clôture,
+/// la journée du jour revient souvent SANS clôture pour les ETF, et lire la
+/// dernière journée qui en a une rendait la clôture de la veille (écart de
+/// plusieurs centaines d'euros le soir et tout le week-end). La dernière
+/// journée close ne sert qu'en secours, sans cours affiché.
+///
+/// Variation du jour : contre `chartPreviousClose`, qui vaut la clôture de la
+/// veille pour une requête `range=1d`.
+pub(crate) fn quote_from_chart(json: &serde_json::Value, updated_at: &str) -> Option<QuoteData> {
+    let result = json.pointer("/chart/result/0")?;
+    let meta = result.get("meta")?;
+    let positive = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_f64()).filter(|p| *p > 0.0);
 
-    let meta = json.pointer("/chart/result/0/meta")?;
-    let price = meta.get("regularMarketPrice")?.as_f64()?;
-    let prev_close = meta
-        .get("chartPreviousClose")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(price);
+    let last_close = || {
+        result
+            .pointer("/indicators/quote/0/close")?
+            .as_array()?
+            .iter()
+            .rev()
+            .find_map(|c| positive(Some(c)))
+    };
+    let price = positive(meta.get("regularMarketPrice")).or_else(last_close)?;
+
+    let change_pct = match positive(meta.get("chartPreviousClose")) {
+        Some(prev) => ((price - prev) / prev) * 100.0,
+        None => 0.0,
+    };
     let currency = meta
         .get("currency")
         .and_then(|v| v.as_str())
         .unwrap_or("EUR")
         .to_string();
-
-    let change_pct = if prev_close > 0.0 {
-        ((price - prev_close) / prev_close) * 100.0
-    } else {
-        0.0
-    };
-    let updated_at = chrono::Utc::now().format("%H:%M:%S").to_string();
-    Some(QuoteData { price, change_pct, currency, updated_at })
+    Some(QuoteData { price, change_pct, currency, updated_at: updated_at.to_string() })
 }
 
 /// Fetch quotes for a list of tickers from Yahoo Finance.
+///
+/// Une requête `chart` d'un jour par ticker, lue par [`quote_from_chart`]. Elle
+/// marche aussi pour les cotations peu échangées (Stuttgart .SG), dont la
+/// réponse n'a pas de tableau `timestamp` et que la bibliothèque
+/// `yahoo_finance_api` refuse de lire. Trois essais par ticker ; un ticker sans
+/// cours garde celui du cache.
 pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
-    let provider = match yahoo::YahooConnector::new() {
-        Ok(p) => p,
+    let client = match reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+        .timeout(Duration::from_secs(10))
+        .build()
+    {
+        Ok(c) => c,
         Err(e) => {
-            eprintln!("Failed to create Yahoo connector: {}", e);
+            eprintln!("Failed to create quote HTTP client: {}", e);
             return HashMap::new();
         }
     };
@@ -106,65 +112,30 @@ pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
     let now = chrono::Utc::now().format("%H:%M:%S").to_string();
 
     for ticker in tickers {
-        let mut last_err = None;
-        for attempt in 0..3 {
+        let enc = encode(ticker);
+        let url = format!(
+            "https://query1.finance.yahoo.com/v8/finance/chart/{}?symbol={}&interval=1d&range=1d",
+            enc, enc,
+        );
+        let mut quote = None;
+        for attempt in 0..3u64 {
             if attempt > 0 {
-                tokio::time::sleep(tokio::time::Duration::from_millis(500 * attempt as u64)).await;
+                tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
             }
-            match provider.get_latest_quotes(ticker, "1d").await {
-                Ok(response) => {
-                    // Access meta directly (bypasses check_consistency so it works for thin
-                    // listings like .SG tickers whose candle/timestamp array is empty).
-                    let meta = response.chart.result.first().map(|r| &r.meta);
-
-                    // Prefer the latest candle close; fall back to the chart's regular market
-                    // price for thin listings (e.g. Stuttgart .SG) whose candle array is empty.
-                    let close_opt = response.last_quote().ok().map(|q| q.close)
-                        .or_else(|| meta.map(|m| m.regular_market_price));
-
-                    if let Some(close) = close_opt {
-                        let (prev_close, currency) = match meta {
-                            Some(m) => (
-                                m.previous_close.unwrap_or(close),
-                                m.currency.clone().unwrap_or_else(|| "EUR".into()),
-                            ),
-                            None => (close, "EUR".into()),
-                        };
-                        let change_pct = if prev_close > 0.0 {
-                            ((close - prev_close) / prev_close) * 100.0
-                        } else {
-                            0.0
-                        };
-                        results.insert(
-                            ticker.clone(),
-                            QuoteData { price: close, change_pct, currency, updated_at: now.clone() },
-                        );
-                    }
-                    last_err = None;
-                    break;
-                }
-                Err(e) => {
-                    last_err = Some(e);
-                }
+            let json = match client.get(&url).send().await {
+                Ok(resp) => resp.json::<serde_json::Value>().await.ok(),
+                Err(_) => None,
+            };
+            if let Some(q) = json.as_ref().and_then(|j| quote_from_chart(j, &now)) {
+                quote = Some(q);
+                break;
             }
         }
-        if last_err.is_some() {
-            // The yahoo_finance_api crate's deserializer fails for thin listings
-            // (e.g. Stuttgart .SG tickers) whose response omits the `timestamp`
-            // array.  Fall back to parsing the chart metadata directly via a raw
-            // HTTP request, which always carries `regularMarketPrice`.
-            if let Some(data) = fetch_quote_from_raw_meta(ticker).await {
-                eprintln!(
-                    "Resolved {} via raw-meta fallback (price={}, currency={})",
-                    ticker, data.price, data.currency
-                );
-                results.insert(ticker.clone(), data);
-            } else {
-                eprintln!(
-                    "Failed to fetch quote for {} after 3 attempts + raw-meta fallback",
-                    ticker
-                );
+        match quote {
+            Some(q) => {
+                results.insert(ticker.clone(), q);
             }
+            None => eprintln!("Failed to fetch quote for {} after 3 attempts", ticker),
         }
     }
     results
@@ -367,6 +338,57 @@ mod tests {
         // Frais → dans aucune liste.
         assert!(!missing.contains(&"FRESH.PA".to_string()));
         assert!(!stale.contains(&"FRESH.PA".to_string()));
+    }
+
+    /// Vendredi soir après la clôture : Yahoo rend la journée du jour SANS clôture
+    /// (null). Le cours doit rester celui du jour (regularMarketPrice), pas
+    /// retomber sur la clôture de la veille.
+    #[test]
+    fn chart_quote_uses_market_price_when_last_candle_is_empty() {
+        let json = serde_json::json!({"chart": {"result": [{
+            "meta": {"currency": "EUR", "regularMarketPrice": 7.128, "chartPreviousClose": 6.997},
+            "timestamp": [1765958400u64, 1766044800u64],
+            "indicators": {"quote": [{"close": [6.997, null]}]}
+        }]}});
+        let q = quote_from_chart(&json, "18:00:00").expect("un cours");
+        assert_eq!(q.price, 7.128);
+        assert_eq!(q.currency, "EUR");
+        // Variation du jour = contre la clôture de la veille, plus jamais 0 % par défaut.
+        assert!((q.change_pct - 1.8722).abs() < 0.001, "change_pct = {}", q.change_pct);
+    }
+
+    /// Lignes peu échangées (Stuttgart .SG) : pas de tableau `timestamp` du tout.
+    #[test]
+    fn chart_quote_reads_thin_listing_without_candles() {
+        let json = serde_json::json!({"chart": {"result": [{
+            "meta": {"currency": "EUR", "regularMarketPrice": 163.64, "chartPreviousClose": 160.62},
+            "indicators": {"quote": [{}]}
+        }]}});
+        let q = quote_from_chart(&json, "").expect("un cours");
+        assert_eq!(q.price, 163.64);
+    }
+
+    /// Sans cours affiché, on garde la dernière journée qui a une clôture.
+    #[test]
+    fn chart_quote_falls_back_to_last_closed_candle() {
+        let json = serde_json::json!({"chart": {"result": [{
+            "meta": {"currency": "USD"},
+            "timestamp": [1u64, 2u64, 3u64],
+            "indicators": {"quote": [{"close": [6.9, 7.0, null]}]}
+        }]}});
+        let q = quote_from_chart(&json, "").expect("un cours");
+        assert_eq!(q.price, 7.0);
+        assert_eq!(q.currency, "USD");
+        assert_eq!(q.change_pct, 0.0, "pas de clôture de la veille connue → 0 %");
+    }
+
+    /// Ni cours affiché ni clôture : pas de cours (le ticker garde son cache).
+    #[test]
+    fn chart_quote_is_none_without_any_price() {
+        let empty = serde_json::json!({"chart": {"result": [{"meta": {"regularMarketPrice": 0.0}}]}});
+        assert!(quote_from_chart(&empty, "").is_none());
+        let error = serde_json::json!({"chart": {"result": null, "error": {"code": "Not Found"}}});
+        assert!(quote_from_chart(&error, "").is_none());
     }
 
     #[test]
