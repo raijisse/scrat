@@ -137,9 +137,11 @@ réseau Tailscale (claude.ai, ChatGPT web et mobile : pas encore).
 
 1. Réglages › Agent IA › choisis l'accès › **Créer le jeton** (affiché une seule fois).
 2. Copie le bloc de ton client (`<url>` = `https://<ton-serveur>/mcp`, `<token>` = le jeton).
-3. Dans l'agent, lance le prompt `import-statement` (ou `boursobank-pea` pour un PEA BoursoBank) avec le PDF.
-4. L'agent appelle `list_accounts` puis `check_import` et te montre le résumé ; tu dis « go » ; il appelle
-   `save_import`. `undo_import` annule un import.
+3. Glisse le relevé dans la conversation.
+4. Écris « Importe ce relevé dans Scrat ».
+5. Lis le résumé, réponds « go ».
+
+Option : le prompt `boursobank-pea`, si ton client affiche les prompts MCP (Claude Code : `/mcp__scrat__boursobank-pea`).
 
 **Claude Code**
 
@@ -147,7 +149,7 @@ réseau Tailscale (claude.ai, ChatGPT web et mobile : pas encore).
 claude mcp add --transport http scrat <url> --header "Authorization: Bearer <token>"
 ```
 
-**Claude Desktop** (`claude_desktop_config.json`)
+**Claude Desktop** (`claude_desktop_config.json (Réglages › Développeur)`)
 
 ```json
 {
@@ -167,8 +169,11 @@ claude mcp add --transport http scrat <url> --header "Authorization: Bearer <tok
 [mcp_servers.scrat]
 url = "<url>"
 bearer_token_env_var = "SCRAT_TOKEN"
+```
 
-# ~/.codex/.env
+`~/.codex/.env`
+
+```
 SCRAT_TOKEN=<token>
 ```
 

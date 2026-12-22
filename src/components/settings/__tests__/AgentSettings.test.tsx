@@ -149,6 +149,15 @@ describe("Réglages › Agent IA", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(5);
   });
 
+  it("Codex shows the .env line as its own block with its own copy button", async () => {
+    render(<AgentSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: /Créer le jeton/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Codex/ }));
+    expect(screen.getByTestId("agent-snippet").textContent).not.toContain("SCRAT_TOKEN=");
+    expect(screen.getByTestId("agent-snippet-extra").textContent).toBe("SCRAT_TOKEN=t-new");
+    expect(screen.getAllByRole("button", { name: "Copier" })).toHaveLength(2);
+  });
+
   it("ShareSettings does not list an agent token", async () => {
     shares = [AGENT, READ];
     render(<ShareSettings />);

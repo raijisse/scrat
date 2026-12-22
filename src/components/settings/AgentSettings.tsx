@@ -173,6 +173,17 @@ export function AgentSettings() {
                 {copied === active.id ? "Copié" : "Copier"}
               </Button>
             </span>
+            {active.extra && (
+              <>
+                <p className="set-note">{active.extra.where}</p>
+                <pre className="set-mono agent-snippet" data-testid="agent-snippet-extra">{active.extra.snippet}</pre>
+                <span className="set-actions">
+                  <Button variant="secondary" onClick={() => void copy(`${active.id}-extra`, active.extra!.snippet)}>
+                    {copied === `${active.id}-extra` ? "Copié" : "Copier"}
+                  </Button>
+                </span>
+              </>
+            )}
           </div>
         )}
         {(existing || fresh) && (

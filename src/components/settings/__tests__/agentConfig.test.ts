@@ -30,9 +30,10 @@ describe("clientConfigs", () => {
     expect(goose.snippet).toContain(`uri: ${url}`);
     expect(goose.snippet).toContain('Authorization: "Bearer tok"');
   });
-  it("Codex block keeps the token in ~/.codex/.env", () => {
+  it("Codex TOML block has no token line; the env block is exactly SCRAT_TOKEN", () => {
     const codex = configs.find((c) => c.id === "codex")!;
-    expect(codex.snippet).toContain("SCRAT_TOKEN=tok");
-    expect(codex.snippet).not.toContain("export");
+    expect(codex.snippet).not.toContain("SCRAT_TOKEN=");
+    expect(codex.snippet).toContain('bearer_token_env_var = "SCRAT_TOKEN"');
+    expect(codex.extra).toEqual({ where: "~/.codex/.env", snippet: "SCRAT_TOKEN=tok" });
   });
 });

@@ -3,6 +3,8 @@ export interface ClientConfig {
   label: string;
   where?: string;
   snippet: string;
+  /** Second block, copied on its own (another file). */
+  extra?: { where: string; snippet: string };
 }
 
 /** `apiBase || origin`, without a trailing slash, plus `/mcp`. */
@@ -39,7 +41,8 @@ export function clientConfigs(url: string, token: string): ClientConfig[] {
       id: "codex",
       label: "ChatGPT / Codex",
       where: "~/.codex/config.toml",
-      snippet: `[mcp_servers.scrat]\nurl = "${url}"\nbearer_token_env_var = "SCRAT_TOKEN"\n\n# ~/.codex/.env\nSCRAT_TOKEN=${token}`,
+      snippet: `[mcp_servers.scrat]\nurl = "${url}"\nbearer_token_env_var = "SCRAT_TOKEN"`,
+      extra: { where: "~/.codex/.env", snippet: `SCRAT_TOKEN=${token}` },
     },
     {
       id: "lm-studio",
