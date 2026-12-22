@@ -1576,6 +1576,7 @@ mod tests {
             expires_at: None,
             profile_id: Some("zoe".into()),
             household_id: None,
+            kind: Default::default(),
         };
         write_with(&s, |uow| {
             uow.shares_mut()?.tokens.push(dead.clone());

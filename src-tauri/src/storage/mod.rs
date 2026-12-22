@@ -23,6 +23,7 @@
 //! lit aucune variable d'environnement et n'ouvre aucun fichier de données.
 
 pub mod audit;
+pub mod imports;
 pub mod json;
 pub mod loan_ops;
 #[cfg(feature = "sqlite")]
@@ -43,6 +44,7 @@ pub mod store;
 pub(crate) mod contract;
 
 pub use audit::{Duplicate, Orphan};
+pub use imports::{ConfirmedOccurrence, Corrected, ImportRecord};
 pub use json::{resolve_data_dir, JsonStore};
 pub use model::*;
 #[cfg(feature = "sqlite")]

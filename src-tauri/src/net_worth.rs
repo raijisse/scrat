@@ -127,6 +127,7 @@ mod tests {
             loan_insurance_periods: vec![],
             plans: vec![],
             plan_occurrences: vec![],
+            imports: vec![],
             ticker_zones: Default::default(),
             seen_insights: Default::default(),
             allocation_targets: Default::default(),

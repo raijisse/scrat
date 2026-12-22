@@ -1888,6 +1888,7 @@ mod tests {
             expires_at,
             profile_id: None,
             household_id: None,
+            kind: Default::default(),
         };
         storage::write_with(t.store(), |uow| {
             uow.shares_mut()?.tokens.push(token.clone());

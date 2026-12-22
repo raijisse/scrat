@@ -74,6 +74,7 @@ pub fn add_share(
             expires_at,
             profile_id,
             household_id,
+            kind: Default::default(),
         };
         uow.shares_mut()?.tokens.push(token.clone());
         Ok(token)

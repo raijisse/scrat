@@ -13,6 +13,7 @@
 //! horodatages masqués.
 
 use super::model::*;
+use super::imports::{ConfirmedOccurrence, Corrected, ImportRecord};
 use super::ops;
 use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
 use super::store::{write_with, Store};
@@ -232,6 +233,8 @@ contract!(
     euro_fund_rate_and_typed_prices_persist,
     lot_a_fields_persist,
     account_for_projects_persists,
+    imports_round_trip,
+    agent_share_kind_round_trips,
 );
 
 // ---------------------------------------------------------------------------
@@ -553,6 +556,28 @@ pub(crate) fn rich_data() -> AppData {
         price_alerts: vec![
             PriceAlert { ticker: "TTE.PA".into(), direction: AlertDirection::Below, price: 55.0, modified_at: epoch() },
         ],
+        imports: vec![import_record("imp-2", None), import_record("imp-1", Some(ts("2026-12-02T08:00:00.25Z")))],
+    }
+}
+
+/// An import with one addition, one correction (the operation as it was) and one occurrence.
+pub(crate) fn import_record(id: &str, undone_at: Option<DateTime<Utc>>) -> ImportRecord {
+    ImportRecord {
+        id: id.into(),
+        account_id: "pea".into(),
+        source: "Relevé PEA novembre.pdf".into(),
+        period_from: day(2026, 11, 1),
+        period_to: day(2026, 11, 30),
+        key: format!("pea:2026-11-01:2026-11-30:{id}"),
+        created_at: ts("2026-12-01T10:00:00.123456789Z"),
+        added: vec!["op-new".into()],
+        corrected: vec![Corrected {
+            operation_id: "op-old".into(),
+            before: super::operations::Op::Deposit { account_id: "pea".into(), date: day(2026, 11, 5), amount: 0.1 + 0.2, deductible: false },
+        }],
+        confirmed: vec![ConfirmedOccurrence { plan_id: "dca".into(), date: day(2026, 11, 30) }],
+        summary: "1 ajoutée, 1 corrigée, 1 échéance".into(),
+        undone_at,
     }
 }
 
@@ -568,6 +593,7 @@ pub(crate) fn small_data() -> AppData {
     d.loan_insurance_periods.clear();
     d.plans.clear();
     d.plan_occurrences.clear();
+    d.imports.clear();
     d.positions.truncate(1);
     d.project_parts.truncate(1);
     d.watchlist.truncate(1);
@@ -1266,6 +1292,7 @@ fn households_and_shares_persist(h: &dyn Harness) {
         expires_at: None,
         profile_id: None,
         household_id: None,
+        kind: Default::default(),
     };
     let orphan_household = ShareToken { id: "gone".into(), token: "gone-token".into(), household_id: Some("gone".into()), ..legacy.clone() };
     write_with(s, |uow| {
@@ -1296,6 +1323,46 @@ fn households_and_shares_persist(h: &dyn Harness) {
     assert!(ops::remove_share(s, &foyer.id).unwrap());
     let ids: Vec<_> = s.shares().unwrap().tokens.into_iter().map(|x| x.id).collect();
     assert_eq!(ids, [eva.id, expired.id, "legacy".to_string(), "gone".to_string()]);
+}
+
+/// v14 : an import (added, corrected, confirmed, undone or not) is read back
+/// identically, in order, and goes with its profile.
+fn imports_round_trip(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
+    let mut d = small_data();
+    d.imports = vec![import_record("b", None), import_record("a", Some(ts("2026-12-02T08:00:00Z")))];
+    ops::replace_data(s, "eva", d.clone()).unwrap();
+    let back = s.load_data("eva").unwrap();
+    assert_eq!(back.imports, d.imports, "same records, same order");
+    assert_same(&h.reopen().load_data("eva").unwrap().imports, &d.imports, "after reopening");
+    ops::replace_data(s, "bianca", small_data()).unwrap();
+    assert!(s.load_data("bianca").unwrap().imports.is_empty());
+    ops::delete_profile(s, "eva").unwrap();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    assert!(s.load_data("eva").unwrap().imports.is_empty(), "nothing left of a deleted profile");
+}
+
+/// v14 : an agent token keeps its kind; a read token stays `read`.
+fn agent_share_kind_round_trips(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    let read = ops::add_share(s, "Lien".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    assert_eq!(read.kind, ShareKind::Read);
+    write_with(s, |uow| {
+        let tokens = &mut uow.shares_mut()?.tokens;
+        let mut agent = tokens[0].clone();
+        agent.id = "agent".into();
+        agent.token = "agent-token".into();
+        agent.kind = ShareKind::Agent;
+        tokens.push(agent);
+        Ok(())
+    })
+    .unwrap();
+    let kinds: Vec<_> = h.reopen().shares().unwrap().tokens.iter().map(|t| t.kind).collect();
+    assert_eq!(kinds, [ShareKind::Read, ShareKind::Agent]);
+    assert_eq!(s.find_share("agent-token", Utc::now()).unwrap().unwrap().kind, ShareKind::Agent);
 }
 
 // ---------------------------------------------------------------------------

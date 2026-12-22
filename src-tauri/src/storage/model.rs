@@ -5,6 +5,7 @@
 //! dans `ops.rs`.
 
 pub use crate::loans::{Loan, LoanAdjustment, LoanInsurancePeriod};
+use super::imports::ImportRecord;
 pub use crate::plans::{FeeModel, OccurrenceStatus, PlanKind, PlanOccurrence, RecurringPlan};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -657,7 +658,8 @@ pub struct Operation {
 /// v11 : titres suivis (watchlist) et alertes de prix (price_alerts).
 /// v12 : types de projet, financement, épinglage.
 /// v13 : comptes qui servent aux projets (`Account.for_projects`).
-pub const SCHEMA_VERSION: u32 = 13;
+/// v14 : imports de relevés (`imports`), jetons agent (`ShareToken.kind`).
+pub const SCHEMA_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -711,6 +713,9 @@ pub struct AppData {
     /// Échéances confirmées ou passées (v4) ; les dues sont calculées.
     #[serde(default)]
     pub plan_occurrences: Vec<PlanOccurrence>,
+    /// Bank statement imports (v14), oldest first.
+    #[serde(default)]
+    pub imports: Vec<ImportRecord>,
     /// Zones géographiques saisies, par ticker (v5) ; un ticker absent suit
     /// la table par défaut du front.
     #[serde(default)]
@@ -794,6 +799,7 @@ impl AppData {
             loan_insurance_periods: vec![],
             plans: vec![],
             plan_occurrences: vec![],
+            imports: vec![],
             ticker_zones: BTreeMap::new(),
             seen_insights: BTreeMap::new(),
             manual_quotes: BTreeMap::new(),
@@ -1010,6 +1016,26 @@ pub struct ShareToken {
     /// requête (un déclarant retiré du foyer n'est plus visible).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub household_id: Option<String>,
+    /// `read`: read-only share link; `agent`: token for the MCP endpoint (v14).
+    #[serde(default)]
+    pub kind: ShareKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareKind {
+    #[default]
+    Read,
+    Agent,
+}
+
+impl ShareKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShareKind::Read => "read",
+            ShareKind::Agent => "agent",
+        }
+    }
 }
 
 /// Ce qu'un nouveau lien de partage laisse voir : un profil, ou un foyer.
@@ -2129,6 +2155,7 @@ mod tests {
         let no_expiry = ShareToken {
             id: "a".into(), token: "t".into(), label: "Marie".into(),
             created_at: now, expires_at: None, profile_id: None, household_id: None,
+            kind: Default::default(),
         };
         let future = ShareToken { expires_at: Some(now + Duration::hours(1)), ..no_expiry.clone() };
         let past   = ShareToken { expires_at: Some(now - Duration::hours(1)), ..no_expiry.clone() };
@@ -2145,7 +2172,7 @@ mod tests {
         let now = Utc::now();
         let mk = |id: &str, tok: &str, exp: Option<i64>| ShareToken {
             id: id.into(), token: tok.into(), label: "x".into(), created_at: now,
-            expires_at: exp.map(|h| now + Duration::hours(h)), profile_id: None, household_id: None,
+            expires_at: exp.map(|h| now + Duration::hours(h)), profile_id: None, household_id: None, kind: Default::default(),
         };
         let shares = ShareTokens { tokens: vec![mk("1", "good", None), mk("2", "stale", Some(-1))] };
         assert_eq!(shares.find_valid("good", now).map(|s| s.id.clone()), Some("1".into()));
@@ -2169,11 +2196,28 @@ mod tests {
     }
 
     #[test]
+    fn share_kind_defaults_to_read() {
+        // shares.json written before v14: no `kind`.
+        let old: ShareTokens = serde_json::from_str(
+            r#"{"tokens":[{"id":"a","token":"t","label":"Marie","created_at":"2026-06-01T00:00:00Z","profile_id":"eva"}]}"#,
+        ).unwrap();
+        assert_eq!(old.tokens[0].kind, ShareKind::Read);
+        let agent: ShareToken = serde_json::from_str(
+            r#"{"id":"a","token":"t","label":"x","created_at":"2026-06-01T00:00:00Z","kind":"agent"}"#,
+        ).unwrap();
+        assert_eq!(agent.kind, ShareKind::Agent);
+        assert!(serde_json::to_string(&agent).unwrap().contains(r#""kind":"agent""#));
+        // data.json without `imports` loads with none.
+        let d: AppData = serde_json::from_str(r#"{"schema_version":13,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#).unwrap();
+        assert!(d.imports.is_empty());
+    }
+
+    #[test]
     fn visible_profiles_of_a_profile_or_household_share() {
         let now = chrono::Utc::now();
         let base = ShareToken {
             id: "a".into(), token: "t".into(), label: "x".into(), created_at: now, expires_at: None,
-            profile_id: None, household_id: None,
+            profile_id: None, household_id: None, kind: Default::default(),
         };
         let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() };
         let foyer = Household {

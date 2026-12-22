@@ -22,9 +22,10 @@
 use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
-    PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
+    PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareKind, ShareToken, ShareTokens, SharesAt,
     StorageError, LoanTerms, Project, ProjectPart, ProjectPin, PropertyRef, PriceAlert, Subscription, WatchItem, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
+use super::imports::{ConfirmedOccurrence, Corrected, ImportRecord};
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
 use rusqlite::types::Type;
@@ -48,8 +49,8 @@ pub const DB_FILE: &str = "scrat.db";
 /// v8 = abonnements de consommation, v9 = projets et réserve, v10 = projets
 /// sans date, terminés, et parts mises de côté, v11 = titres suivis et alertes
 /// de prix, v12 = types de projet, financement, épinglage, v13 = comptes qui
-/// servent aux projets.
-pub const DDL_VERSION: u32 = 13;
+/// servent aux projets, v14 = imports de relevés et jetons agent.
+pub const DDL_VERSION: u32 = 14;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -701,6 +702,26 @@ const DDL_V13: &str = r#"
 ALTER TABLE accounts ADD COLUMN for_projects INTEGER CHECK (for_projects IS NULL OR for_projects IN (0, 1));
 "#;
 
+/// DDL v14 : imports de relevés (par profil ; `payload` = `added`, `corrected`,
+/// `confirmed`, `summary` en JSON) et `shares.kind` (`read` ou `agent`).
+const DDL_V14: &str = r#"
+CREATE TABLE imports (
+    profile_id   TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    ord          INTEGER NOT NULL,
+    account_id   TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    period_from  TEXT NOT NULL,
+    period_to    TEXT NOT NULL,
+    key          TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    undone_at    TEXT,
+    payload      TEXT NOT NULL CHECK (json_valid(payload)),
+    PRIMARY KEY (profile_id, id)
+) STRICT;
+ALTER TABLE shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -717,11 +738,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (11, "v11 : titres suivis et alertes de prix", DDL_V11),
     (12, "v12 : types de projet, financement, épinglage", DDL_V12),
     (13, "v13 : comptes qui servent aux projets", DDL_V13),
+    (14, "v14 : imports de relevés, jetons agent", DDL_V14),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 25] = [
+const PROFILE_TABLES: [&str; 26] = [
+    "imports",
     "watchlist",
     "price_alerts",
     "project_parts",
@@ -1653,6 +1676,31 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
+    data.imports = c
+        .prepare_cached(
+            "SELECT id, account_id, source, period_from, period_to, key, created_at, undone_at, payload
+             FROM imports WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            let payload: ImportPayload = serde_json::from_str(&r.get::<_, String>(8)?)
+                .map_err(|e| rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(e)))?;
+            Ok(ImportRecord {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                source: r.get(2)?,
+                period_from: col(r, 3)?,
+                period_to: col(r, 4)?,
+                key: r.get(5)?,
+                created_at: col(r, 6)?,
+                undone_at: col_opt(r, 7)?,
+                added: payload.added,
+                corrected: payload.corrected,
+                confirmed: payload.confirmed,
+                summary: payload.summary,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
     data.badges = c
         .prepare_cached("SELECT badge_id, unlocked_at FROM badges WHERE profile_id = ?1")?
         .query_map([profile], |r| Ok((r.get::<_, String>(0)?, BadgeUnlock { unlocked_at: col(r, 1)? })))?
@@ -1840,7 +1888,24 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
     Ok(Households { households, tombstones })
 }
 
-const SHARE_COLUMNS: &str = "id, token, label, created_at, expires_at, profile_id, household_id";
+const SHARE_COLUMNS: &str = "id, token, label, created_at, expires_at, profile_id, household_id, kind";
+
+/// JSON part of an `imports` row.
+#[derive(serde::Deserialize)]
+struct ImportPayload {
+    added: Vec<String>,
+    corrected: Vec<Corrected>,
+    confirmed: Vec<ConfirmedOccurrence>,
+    summary: String,
+}
+
+#[derive(serde::Serialize)]
+struct ImportPayloadRef<'a> {
+    added: &'a [String],
+    corrected: &'a [Corrected],
+    confirmed: &'a [ConfirmedOccurrence],
+    summary: &'a str,
+}
 
 fn share_row(r: &Row<'_>) -> rusqlite::Result<ShareToken> {
     Ok(ShareToken {
@@ -1851,6 +1916,10 @@ fn share_row(r: &Row<'_>) -> rusqlite::Result<ShareToken> {
         expires_at: col_opt(r, 4)?,
         profile_id: r.get(5)?,
         household_id: r.get(6)?,
+        kind: match r.get::<_, String>(7)?.as_str() {
+            "agent" => ShareKind::Agent,
+            _ => ShareKind::Read,
+        },
     })
 }
 
@@ -2143,6 +2212,32 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         for (ord, o) in d.plan_occurrences.iter().enumerate() {
             occurrence.execute(params![profile, ord as i64, o.plan_id, text(&o.date)?, text(&o.status)?, o.operation_id])?;
         }
+        let mut import = tx.prepare_cached(
+            "INSERT INTO imports (profile_id, id, ord, account_id, source, period_from, period_to, key, created_at, undone_at, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        )?;
+        for (ord, i) in d.imports.iter().enumerate() {
+            let payload = serde_json::to_string(&ImportPayloadRef {
+                added: &i.added,
+                corrected: &i.corrected,
+                confirmed: &i.confirmed,
+                summary: &i.summary,
+            })
+            .map_err(|e| StorageError::Invalid(e.to_string()))?;
+            import.execute(params![
+                profile,
+                i.id,
+                ord as i64,
+                i.account_id,
+                i.source,
+                text(&i.period_from)?,
+                text(&i.period_to)?,
+                i.key,
+                text(&i.created_at)?,
+                opt_text(&i.undone_at)?,
+                payload,
+            ])?;
+        }
     }
 
     {
@@ -2321,8 +2416,8 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
 fn write_shares(tx: &Connection, shares: &ShareTokens) -> Result<(), StorageError> {
     tx.prepare_cached("DELETE FROM shares")?.execute([])?;
     let mut insert = tx.prepare_cached(
-        "INSERT INTO shares (id, ord, token, label, created_at, expires_at, profile_id, household_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO shares (id, ord, token, label, created_at, expires_at, profile_id, household_id, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     for (ord, s) in shares.tokens.iter().enumerate() {
         insert.execute(params![
@@ -2334,6 +2429,7 @@ fn write_shares(tx: &Connection, shares: &ShareTokens) -> Result<(), StorageErro
             opt_text(&s.expires_at)?,
             s.profile_id,
             s.household_id,
+            s.kind.as_str(),
         ])?;
     }
     Ok(())
@@ -2537,7 +2633,7 @@ mod tests {
         assert_same, day, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
     };
     use crate::storage::model::{epoch, LoanTerms, ProjectKind, ProjectPin, PropertyRef, OBJECTIVE_PROJECT_ID};
-    use crate::storage::{ops, write_with, CoupleStatus};
+    use crate::storage::{ops, write_with, CoupleStatus, ShareTarget};
     use crate::testutil::TempDir;
     use std::time::Instant;
 
@@ -2582,6 +2678,7 @@ mod tests {
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
             ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount ceiling_year loss_carry loss_carry_year children"),
             ("households", "id ord label parts mutualize_ceilings modified_at children status"),
+            ("imports", "profile_id id ord account_id source period_from period_to key created_at undone_at payload"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
             (
@@ -2620,7 +2717,7 @@ mod tests {
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
             ("seen_insights", "profile_id key seen_on"),
-            ("shares", "id ord token label created_at expires_at profile_id household_id"),
+            ("shares", "id ord token label created_at expires_at profile_id household_id kind"),
             ("subscriptions", "profile_id id ord label amount every_months debit_date shared modified_at"),
             ("ticker_zones", "profile_id ticker ord zone weight"),
             ("tombstones", "scope profile_id ord id deleted_at"),
@@ -2939,8 +3036,38 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant la v14 (format ≤ 13) : aucun import.
+    fn pre_v14(mut d: AppData) -> AppData {
+        d.imports.clear();
+        d
+    }
+
+    /// Une base v13 s'ouvre en v14 : `shares.kind` vaut `read`, aucun import.
+    #[test]
+    fn v13_db_migrates_to_v14() {
+        let dir = TempDir::new("sqlite-upgrade-v13");
+        let mut expected = old_base(dir.path(), 13, |s| {
+            ops::replace_data(s, "eva", pre_v14(rich_data())).unwrap();
+            ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        });
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v13-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format courant");
+        assert!(read.imports.is_empty());
+        let shares = s.shares().unwrap().tokens;
+        assert_eq!(shares.len(), 1);
+        assert_eq!(shares[0].kind, ShareKind::Read);
+        let kind: String = lock(&s.writer).query_row("SELECT kind FROM shares", [], |r| r.get(0)).unwrap();
+        assert_eq!(kind, "read");
+    }
+
     /// Données représentables avant la v13 (format ≤ 12) : chaque compte suit son type.
-    fn pre_v13(mut d: AppData) -> AppData {
+    fn pre_v13(d: AppData) -> AppData {
+        let mut d = pre_v14(d);
         for a in &mut d.accounts {
             a.for_projects = None;
         }
