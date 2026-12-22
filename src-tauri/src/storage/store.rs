@@ -95,6 +95,28 @@ pub fn write_with<T>(
     Ok(out.expect("écriture réussie sans valeur"))
 }
 
+/// Trial write: runs `f` in a write that is never committed and returns its
+/// value (or its error). Nothing is written, whatever `f` changes.
+pub fn preview_with<T>(
+    store: &dyn Store,
+    f: impl FnOnce(&mut Uow<'_>) -> Result<T, StorageError>,
+) -> Result<T, StorageError> {
+    let mut f = Some(f);
+    let mut out = None;
+    let aborted = store.write(&mut |uow| {
+        let f = f.take().expect("une écriture n'exécute sa fonction qu'une fois");
+        out = Some(f(uow));
+        // Discards the changes; never returned (the result is kept in `out`).
+        Err(StorageError::Invalid("écriture d'essai".into()))
+    });
+    match (out, aborted) {
+        (Some(result), _) => result,
+        // The write failed before running `f` (read-only store, lock…).
+        (None, Err(e)) => Err(e),
+        (None, Ok(())) => Err(StorageError::Database("écriture d'essai : fonction jamais exécutée".into())),
+    }
+}
+
 /// Un profil sorti de l'instance : son dossier part en corbeille. Avec une
 /// fiche (`card`, suppression d'un profil), la fiche `profile.json` y est
 /// écrite et l'opération est défaite si la suite échoue ; sans fiche

@@ -427,15 +427,47 @@ enum Cash {
     Balance(f64),
 }
 
+/// How an operation applies. `Import` (lines of a bank statement, the bank's
+/// truth) may date a cash movement before the account's last balance point:
+/// it shifts the computed entries up to the next point, so a point's balance
+/// never changes. A movement dated on a point's own day goes before that
+/// point (the point stays the day's closing balance). Cash going negative
+/// between points is not refused (several lines apply in one write, in any
+/// order; the import reconciles at the end), nor when undoing an import, in
+/// any order. A future date is refused in both modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Normal,
+    Import,
+}
+
 struct Ctx<'a> {
     op_id: &'a str,
     today: NaiveDate,
     now: DateTime<Utc>,
     kinds: Kinds,
+    mode: Mode,
+}
+
+/// Espèces juste avant la position (date, rang) : la saisie précédente du
+/// compte, sinon le solde initial. `rank = usize::MAX` : au soir du jour.
+fn cash_before(data: &AppData, account: &Account, date: NaiveDate, rank: usize) -> f64 {
+    data.entries
+        .iter()
+        .enumerate()
+        .filter(|(j, e)| e.account_id == account.id && (e.date, *j) < (date, rank))
+        .max_by_key(|(j, e)| (e.date, *j))
+        .map_or(account.initial_balance, |(_, e)| e.balance)
+}
+
+/// Rang de la première ancre du compte au jour `date`.
+fn first_anchor_on(data: &AppData, kinds: &Kinds, account_id: &str, date: NaiveDate) -> Option<usize> {
+    data.entries.iter().position(|e| e.account_id == account_id && e.date == date && is_anchor(e, kinds))
 }
 
 /// Ajoute une saisie au soir du jour `date` (après celles du jour) et décale
-/// les saisies calculées qui suivent.
+/// les saisies calculées qui suivent. Import : un mouvement du jour d'une
+/// ancre passe juste avant elle, et des espèces négatives ne sont pas refusées.
 fn insert_entry(
     data: &mut AppData,
     ctx: &Ctx,
@@ -445,20 +477,29 @@ fn insert_entry(
     deductible: bool,
     cash: Cash,
 ) -> Result<Effect, StorageError> {
-    let before = cash_at(data, account(data, account_id)?, date);
+    let import = ctx.mode == Mode::Import;
+    let at = match cash {
+        Cash::Delta(_) if import => first_anchor_on(data, &ctx.kinds, account_id, date),
+        _ => None,
+    };
+    let before = cash_before(data, account(data, account_id)?, date, at.unwrap_or(usize::MAX));
     let (balance, lowers) = match cash {
         Cash::Delta(d) => (round2(before + d), d < 0.0),
         Cash::Balance(b) => (round2(b), b < before),
     };
-    let later = entries_after(data, account_id, date, usize::MAX);
-    if let Some(day) = shift_computed(data, &ctx.kinds, &later, balance - before) {
-        return Err(conflict(format!("Espèces négatives le {} : vérifie les montants", fr(day))));
-    }
-    if lowers && balance < -CASH_EPS {
-        return Err(conflict(format!("Espèces insuffisantes le {} : ajoute un versement", fr(date))));
+    // Just before an anchor: the anchor comes next, nothing shifts.
+    let later = if at.is_some() { Vec::new() } else { entries_after(data, account_id, date, usize::MAX) };
+    let negative = shift_computed(data, &ctx.kinds, &later, balance - before);
+    if !import {
+        if let Some(day) = negative {
+            return Err(conflict(format!("Espèces négatives le {} : vérifie les montants", fr(day))));
+        }
+        if lowers && balance < -CASH_EPS {
+            return Err(conflict(format!("Espèces insuffisantes le {} : ajoute un versement", fr(date))));
+        }
     }
     let id = Uuid::new_v4().to_string();
-    data.entries.push(Entry {
+    let entry = Entry {
         id: id.clone(),
         account_id: account_id.to_string(),
         date,
@@ -467,12 +508,18 @@ fn insert_entry(
         deductible,
         modified_at: ctx.now,
         operation_id: Some(ctx.op_id.to_string()),
-    });
+    };
+    match at {
+        Some(k) => data.entries.insert(k, entry),
+        None => data.entries.push(entry),
+    }
     Ok(Effect::Entry { entry_id: id })
 }
 
 /// Retire une saisie et décale d'autant les saisies calculées qui la suivaient.
-fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str) -> Result<(), StorageError> {
+/// Import : des espèces devenues négatives ne sont pas refusées (annulation
+/// d'un import, quel que soit l'ordre d'application de ses lignes).
+fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str, mode: Mode) -> Result<(), StorageError> {
     let Some(i) = data.entries.iter().position(|e| e.id == entry_id) else { return Ok(()) };
     let (account_id, date, balance) = {
         let e = &data.entries[i];
@@ -487,7 +534,8 @@ fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str) -> Result<(),
             .max_by_key(|(j, e)| (e.date, *j))
             .map_or(initial, |(_, e)| e.balance);
         let later = entries_after(data, &account_id, date, i);
-        if let Some(day) = shift_computed(data, kinds, &later, before - balance) {
+        let negative = shift_computed(data, kinds, &later, before - balance);
+        if let (Mode::Normal, Some(day)) = (mode, negative) {
             return Err(conflict(format!("Annulation impossible : espèces négatives le {}", fr(day))));
         }
     }
@@ -516,7 +564,7 @@ pub(super) fn remove_legacy_entry(data: &mut AppData, entry_id: &str) -> Result<
     if entry.operation_id.as_ref().is_some_and(|id| data.operations.iter().any(|o| &o.id == id)) {
         return Err(conflict("Saisie d'une opération : supprime l'opération depuis le journal du compte."));
     }
-    remove_entry(data, &kinds_of(data), entry_id)?;
+    remove_entry(data, &kinds_of(data), entry_id, Mode::Normal)?;
     Ok(Some(entry))
 }
 
@@ -862,16 +910,24 @@ struct Applied {
     effects: Vec<Effect>,
 }
 
-/// Mouvement d'espèces au jour `date` : jamais avant le dernier solde constaté.
+/// Mouvement d'espèces au jour `date` : jamais avant le dernier solde constaté
+/// (sauf import).
 fn check_movement(data: &AppData, ctx: &Ctx, account_id: &str, date: NaiveDate) -> Result<(), StorageError> {
     check_date(date, ctx.today)?;
     account(data, account_id)?;
-    match last_anchor(data, &ctx.kinds, account_id) {
-        Some(last) if date < last => {
-            Err(invalid(format!("Date antérieure au dernier relevé du compte (le {})", fr(last))))
-        }
-        _ => Ok(()),
+    match anchored_before(data, ctx, account_id, date) {
+        Some(last) => Err(invalid(format!("Date antérieure au dernier relevé du compte (le {})", fr(last)))),
+        None => Ok(()),
     }
+}
+
+/// The account's last balance point when `date` precedes it; never in import
+/// mode (the movement then shifts the computed entries up to the next point).
+fn anchored_before(data: &AppData, ctx: &Ctx, account_id: &str, date: NaiveDate) -> Option<NaiveDate> {
+    if ctx.mode == Mode::Import {
+        return None;
+    }
+    last_anchor(data, &ctx.kinds, account_id).filter(|last| date < *last)
 }
 
 /// Un mouvement simple : saisie calculée (et total versé pour un versement).
@@ -979,7 +1035,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             if !*paid && dep > 0.0 {
                 return Err(invalid("Versement sans règlement : une ligne déjà détenue ne se paie pas"));
             }
-            let anchored = last_anchor(data, &ctx.kinds, account_id).filter(|last| date < last);
+            let anchored = anchored_before(data, ctx, account_id, *date);
             if let (true, Some(last), true) = (*paid, anchored, dep > 0.0) {
                 return Err(invalid(format!(
                     "Versement impossible avant le dernier relevé du compte (le {})",
@@ -1052,7 +1108,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             check_coverage(data, account_id, *date, ctx.today)?;
             let mut effects = vec![change_shares(data, position_id, *date, -n)?];
             effects.push(set_avg(data, position_id, a0, 0.0, s0)?);
-            let anchored = last_anchor(data, &ctx.kinds, account_id).is_some_and(|last| *date < last);
+            let anchored = anchored_before(data, ctx, account_id, *date).is_some();
             let proceeds = round2(n * p - fees);
             if !anchored && proceeds > 0.0 {
                 effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(proceeds))?);
@@ -1095,9 +1151,10 @@ fn undo_effect(
     record: &Operation,
     effect: &Effect,
     handovers: &mut Vec<Handover>,
+    mode: Mode,
 ) -> Result<(), StorageError> {
     match effect {
-        Effect::Entry { entry_id } => remove_entry(data, kinds, entry_id)?,
+        Effect::Entry { entry_id } => remove_entry(data, kinds, entry_id, mode)?,
         Effect::PositionCreated { position_id } => undo_created(data, &record.id, position_id),
         Effect::Shares { position_id, date, delta, row_created, exact } => {
             let created_line = record
@@ -1295,13 +1352,28 @@ pub(super) fn apply_op(
     now: DateTime<Utc>,
     reuse_line: Option<&str>,
 ) -> Result<Operation, StorageError> {
+    apply_op_mode(uow, profile, id, op, today, now, reuse_line, Mode::Normal)
+}
+
+/// `apply_op` in the given mode.
+#[allow(clippy::too_many_arguments)]
+fn apply_op_mode(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: String,
+    op: &Op,
+    today: NaiveDate,
+    now: DateTime<Utc>,
+    reuse_line: Option<&str>,
+    mode: Mode,
+) -> Result<Operation, StorageError> {
     if matches!(op, Op::PropertyValuation { .. }) {
         return apply_valuation(uow, profile, id, op, today, now);
     }
     let data = uow.data_mut(profile)?;
     let mut kinds = kinds_of(data);
     kinds.insert(id.clone(), op.kind());
-    let ctx = Ctx { op_id: &id, today, now, kinds };
+    let ctx = Ctx { op_id: &id, today, now, kinds, mode };
     let applied = apply_in(data, op, &ctx, reuse_line)?;
     let record = Operation {
         id: id.clone(),
@@ -1320,7 +1392,18 @@ pub(super) fn apply_op(
 /// Applique `op` dans l'écriture en cours, sous un id neuf (confirmation
 /// d'une échéance : l'opération et l'échéance dans la même écriture).
 pub(crate) fn apply_in_write(uow: &mut Uow<'_>, profile: &str, op: &Op, today: NaiveDate) -> Result<Operation, StorageError> {
-    apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, Utc::now(), None)
+    apply_in_write_mode(uow, profile, op, today, Mode::Normal)
+}
+
+/// `apply_in_write` in the given mode (an import: `Mode::Import`).
+pub(crate) fn apply_in_write_mode(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    op: &Op,
+    today: NaiveDate,
+    mode: Mode,
+) -> Result<Operation, StorageError> {
+    apply_op_mode(uow, profile, Uuid::new_v4().to_string(), op, today, Utc::now(), None, mode)
 }
 
 /// L'échéance confirmée par l'opération `id` redevient due : l'opération
@@ -1361,8 +1444,9 @@ struct Undone {
 
 /// Défait l'opération `id` du profil et la retire de chaque journal qui
 /// l'enregistre. `rechain_avg` : rejouer aussi les PRU (une modification les
-/// rejoue une fois la nouvelle version remise à sa place).
-fn undo(uow: &mut Uow<'_>, profile: &str, id: &str, rechain_avg: bool) -> Result<Undone, StorageError> {
+/// rejoue une fois la nouvelle version remise à sa place). `mode` : celui de
+/// `remove_entry`.
+fn undo(uow: &mut Uow<'_>, profile: &str, id: &str, rechain_avg: bool, mode: Mode) -> Result<Undone, StorageError> {
     let record = uow.data(profile)?.operations.iter().find(|o| o.id == id).cloned().ok_or_else(|| not_found(id))?;
     let kinds = kinds_of(uow.data(profile)?);
     let prev = avg_costs(uow.data(profile)?);
@@ -1380,7 +1464,7 @@ fn undo(uow: &mut Uow<'_>, profile: &str, id: &str, rechain_avg: bool) -> Result
                     hand_over_statement(uow, profile_id, update_id, replaced)?;
                 }
             }
-            other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other, &mut handovers)?,
+            other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other, &mut handovers, mode)?,
         }
     }
     let mut places = Vec::new();
@@ -1457,7 +1541,7 @@ pub(crate) fn apply_batch_with(
         }
         replaced.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, id) in replaced {
-            undo(uow, profile, id, true)?;
+            undo(uow, profile, id, true, Mode::Normal)?;
             release_occurrence(uow, profile, id)?;
         }
         let mut created = first(uow)?;
@@ -1494,48 +1578,66 @@ pub fn update_operation(
 ) -> Result<Operation, StorageError> {
     validate_profile_id(profile)?;
     write_with(store, |uow| {
-        let now = Utc::now();
         check_expected_cash(uow.data(profile)?, std::slice::from_ref(&replay.op), replay.expected_cash)?;
-        let prev = avg_costs(uow.data(profile)?);
-        let Undone { record: old, places, handovers } = undo(uow, profile, id, false)?;
-        let created = old.effects.iter().find_map(|e| match e {
-            Effect::PositionCreated { position_id } => Some(position_id.as_str()),
-            _ => None,
-        });
-        let reuse = created.filter(|_| matches!(&replay.op, Op::Buy { new_line: Some(_), .. }));
-        let new = apply_op(uow, profile, id.to_string(), &replay.op, today, now, reuse)?;
-        for p in holders(&new, profile) {
-            let journal = &mut uow.data_mut(&p)?.operations;
-            let Some(i) = journal.iter().rposition(|o| o.id == id) else { continue };
-            let mut rec = journal.remove(i);
-            rec.created_at = old.created_at;
-            let at = places.iter().find(|(q, _)| *q == p).map_or(journal.len(), |(_, k)| (*k).min(journal.len()));
-            journal.insert(at, rec);
-        }
-        let data = uow.data_mut(profile)?;
-        let Some(at) = data.operations.iter().position(|o| o.id == id) else { return Ok(new) };
-        // L'événement de parts confié à une autre opération du jour revient à
-        // la nouvelle version quand elle le vise encore.
-        for (heir, line, day) in &handovers {
-            if set_row_created(data, id, line, *day, true) {
-                set_row_created(data, heir, line, *day, false);
-            }
-        }
-        rechain(data, at, &old, true, &prev);
-        let updated = data.operations[at].clone();
-        drop_plans_of_gone_lines(uow, profile)?;
-        Ok(updated)
+        update_in_write(uow, profile, id, &replay.op, today, Mode::Normal)
     })
+}
+
+/// `update_operation` inside the current write, in the given mode (both for
+/// undoing the old version and applying the new one): same id, same place in
+/// the journal, PRU replayed.
+pub(crate) fn update_in_write(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: &str,
+    op: &Op,
+    today: NaiveDate,
+    mode: Mode,
+) -> Result<Operation, StorageError> {
+    let now = Utc::now();
+    let prev = avg_costs(uow.data(profile)?);
+    let Undone { record: old, places, handovers } = undo(uow, profile, id, false, mode)?;
+    let created = old.effects.iter().find_map(|e| match e {
+        Effect::PositionCreated { position_id } => Some(position_id.as_str()),
+        _ => None,
+    });
+    let reuse = created.filter(|_| matches!(op, Op::Buy { new_line: Some(_), .. }));
+    let new = apply_op_mode(uow, profile, id.to_string(), op, today, now, reuse, mode)?;
+    for p in holders(&new, profile) {
+        let journal = &mut uow.data_mut(&p)?.operations;
+        let Some(i) = journal.iter().rposition(|o| o.id == id) else { continue };
+        let mut rec = journal.remove(i);
+        rec.created_at = old.created_at;
+        let at = places.iter().find(|(q, _)| *q == p).map_or(journal.len(), |(_, k)| (*k).min(journal.len()));
+        journal.insert(at, rec);
+    }
+    let data = uow.data_mut(profile)?;
+    let Some(at) = data.operations.iter().position(|o| o.id == id) else { return Ok(new) };
+    // L'événement de parts confié à une autre opération du jour revient à
+    // la nouvelle version quand elle le vise encore.
+    for (heir, line, day) in &handovers {
+        if set_row_created(data, id, line, *day, true) {
+            set_row_created(data, heir, line, *day, false);
+        }
+    }
+    rechain(data, at, &old, true, &prev);
+    let updated = data.operations[at].clone();
+    drop_plans_of_gone_lines(uow, profile)?;
+    Ok(updated)
 }
 
 /// Supprime l'opération `id` (et ce qu'elle a fait), dans chaque profil.
 pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
-    write_with(store, |uow| {
-        undo(uow, profile, id, true)?;
-        release_occurrence(uow, profile, id)?;
-        drop_plans_of_gone_lines(uow, profile)
-    })
+    write_with(store, |uow| delete_in_write(uow, profile, id, Mode::Normal))
+}
+
+/// `delete_operation` inside the current write. `Mode::Import` (undoing an
+/// import, in any order): cash going negative on the way is not refused.
+pub(crate) fn delete_in_write(uow: &mut Uow<'_>, profile: &str, id: &str, mode: Mode) -> Result<(), StorageError> {
+    undo(uow, profile, id, true, mode)?;
+    release_occurrence(uow, profile, id)?;
+    drop_plans_of_gone_lines(uow, profile)
 }
 
 #[cfg(test)]
@@ -1547,6 +1649,7 @@ mod tests {
     use crate::storage::contract::{Harness, JsonHarness};
     use crate::storage::model::{epoch, EnvelopeType, NewEntry, Profile, Property};
     use crate::storage::ops;
+    use crate::storage::store::preview_with;
 
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()
@@ -1836,6 +1939,418 @@ mod tests {
         assert_eq!(serde_json::from_str::<Op>(fee_json).unwrap(), fee(TODAY, 1.99));
     }
 
+    /// Import tests run after the late-November balance points.
+    const LATE: &str = "2026-11-30";
+
+    fn late() -> NaiveDate {
+        d(LATE)
+    }
+
+    fn correction(date: &str, balance: f64) -> Op {
+        Op::Correction { account_id: "pea".into(), date: d(date), balance }
+    }
+
+    /// `setup`, then on the PEA: point at 1 000 on 01/11, deposit of 100 on
+    /// 10/11 (1 100), point at 1 050 on 27/11, withdrawal of 50 on 29/11 (1 000).
+    fn setup_points(s: &dyn Store) {
+        setup(s);
+        let ops = vec![
+            correction("2026-11-01", 1000.0),
+            deposit("2026-11-10", 100.0),
+            correction("2026-11-27", 1050.0),
+            withdrawal("2026-11-29", 50.0),
+        ];
+        apply_batch(s, "regis", Batch { ops, replaces: vec![], expected_cash: None }, late()).unwrap();
+    }
+
+    /// Applies `op` in its own write, in the given mode.
+    fn apply_mode(s: &dyn Store, op: Op, mode: Mode) -> Result<Operation, StorageError> {
+        write_with(s, |uow| apply_in_write_mode(uow, "regis", &op, late(), mode))
+    }
+
+    /// PEA entries from November on: (day, balance), in balance order.
+    fn november(data: &AppData) -> Vec<(String, f64)> {
+        let mut found: Vec<(usize, &Entry)> = data
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.account_id == "pea" && e.date >= d("2026-11-01"))
+            .collect();
+        found.sort_by_key(|(i, e)| (e.date, *i));
+        found.iter().map(|(_, e)| (e.date.format("%d/%m").to_string(), e.balance)).collect()
+    }
+
+    fn rows(expected: &[(&str, f64)]) -> Vec<(String, f64)> {
+        expected.iter().map(|(day, b)| (day.to_string(), *b)).collect()
+    }
+
+    const BEFORE_POINT: &str = "Date antérieure au dernier relevé du compte (le 27/11/2026)";
+
+    fn import_mode_fee_before_anchor_shifts_until_next_anchor(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        assert_eq!(november(&regis(s)), rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("27/11", 1050.0), ("29/11", 1000.0)]));
+        let fee15 = apply_mode(s, fee("2026-11-15", 1.99), Mode::Import).unwrap();
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &fee15), [(0.0, 1098.01)]);
+        assert_eq!(
+            november(&data),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("15/11", 1098.01), ("27/11", 1050.0), ("29/11", 1000.0)]),
+            "points unchanged"
+        );
+        // Earlier: the computed entries after it shift, up to the 27/11 point.
+        apply_mode(s, fee("2026-11-05", 1.99), Mode::Import).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[
+                ("01/11", 1000.0),
+                ("05/11", 998.01),
+                ("10/11", 1098.01),
+                ("15/11", 1096.02),
+                ("27/11", 1050.0),
+                ("29/11", 1000.0),
+            ])
+        );
+        // A future date is still refused.
+        let before = snapshot(s);
+        let future = apply_mode(s, fee("2026-12-01", 1.99), Mode::Import);
+        assert!(matches!(future, Err(StorageError::Invalid(m)) if m.starts_with("Date dans le futur")));
+        assert_eq!(snapshot(s), before);
+    }
+
+    fn normal_mode_still_refuses_before_anchor(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let before = snapshot(s);
+        match apply_mode(s, fee("2026-11-15", 1.99), Mode::Normal) {
+            Err(StorageError::Invalid(m)) => assert_eq!(m, BEFORE_POINT),
+            other => panic!("refusal expected: {other:?}"),
+        }
+        assert_eq!(snapshot(s), before, "refused: nothing written");
+    }
+
+    fn import_mode_buy_before_anchor_moves_cash(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        let order = |date: &str, shares: f64, price: f64, deposit: f64, fees: f64| Op::Buy {
+            account_id: "pea".into(),
+            date: d(date),
+            position_id: Some("cw8".into()),
+            new_line: None,
+            shares,
+            price,
+            deposit,
+            paid: true,
+            fees,
+            deductible: false,
+        };
+        // Normal: shares and PRU only (current behavior).
+        let normal = apply_mode(s, order("2026-11-15", 2.0, 40.0, 0.0, 1.5), Mode::Normal).unwrap();
+        assert!(balances_of(&regis(s), &normal).is_empty(), "before the point: no cash");
+        assert_eq!(pos(&regis(s), "cw8").shares, 12.0);
+        delete_operation(s, "regis", &normal.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+        // Import: the settlement, n·p + fees, leaves the cash.
+        let imported = apply_mode(s, order("2026-11-15", 2.0, 40.0, 0.0, 1.5), Mode::Import).unwrap();
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &imported), [(0.0, 1018.5)]);
+        assert_eq!(
+            november(&data),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("15/11", 1018.5), ("27/11", 1050.0), ("29/11", 1000.0)])
+        );
+        assert_eq!(pos(&data, "cw8").shares, 12.0);
+        // With a deposit: refused in Normal, deposited then settled in Import.
+        let funded = order("2026-11-20", 1.0, 500.0, 500.0, 0.0);
+        assert!(matches!(apply_mode(s, funded.clone(), Mode::Normal), Err(StorageError::Invalid(_))));
+        let td0 = td(&data);
+        let f = apply_mode(s, funded, Mode::Import).unwrap();
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &f), [(500.0, 1518.5), (0.0, 1018.5)]);
+        assert!(close(td(&data), td0 + 500.0), "deposit counted");
+        assert_eq!(
+            november(&data),
+            rows(&[
+                ("01/11", 1000.0),
+                ("10/11", 1100.0),
+                ("15/11", 1018.5),
+                ("20/11", 1518.5),
+                ("20/11", 1018.5),
+                ("27/11", 1050.0),
+                ("29/11", 1000.0),
+            ])
+        );
+    }
+
+    fn import_mode_sell_before_anchor_moves_proceeds(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        let sale = Op::Sell {
+            account_id: "pea".into(),
+            date: d("2026-11-15"),
+            position_id: "cw8".into(),
+            shares: 2.0,
+            price: 41.20,
+            fees: 1.99,
+        };
+        let normal = apply_mode(s, sale.clone(), Mode::Normal).unwrap();
+        assert!(balances_of(&regis(s), &normal).is_empty(), "before the point: no cash");
+        delete_operation(s, "regis", &normal.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+        // Import: n·p − fees comes in.
+        let imported = apply_mode(s, sale, Mode::Import).unwrap();
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &imported), [(0.0, 1180.41)]);
+        assert_eq!(
+            november(&data),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("15/11", 1180.41), ("27/11", 1050.0), ("29/11", 1000.0)])
+        );
+        assert_eq!(pos(&data, "cw8").shares, 8.0);
+    }
+
+    fn import_mode_accepts_negative_cash_between_points(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        // Before the 27/11 point: the entry itself and the computed one after it go negative.
+        let early = withdrawal("2026-11-05", 1200.0);
+        assert!(matches!(apply_mode(s, early.clone(), Mode::Normal), Err(StorageError::Invalid(m)) if m == BEFORE_POINT));
+        let w = apply_mode(s, early, Mode::Import).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[("01/11", 1000.0), ("05/11", -200.0), ("10/11", -100.0), ("27/11", 1050.0), ("29/11", 1000.0)]),
+            "point unchanged"
+        );
+        delete_operation(s, "regis", &w.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+        // After the last point: refused in Normal as today, accepted in Import.
+        let late_debit = withdrawal("2026-11-28", 1500.0);
+        assert!(matches!(apply_mode(s, late_debit.clone(), Mode::Normal), Err(StorageError::Conflict(_))));
+        assert_eq!(snapshot(s), initial, "refused: nothing written");
+        let w = apply_mode(s, late_debit, Mode::Import).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("27/11", 1050.0), ("28/11", -450.0), ("29/11", -500.0)])
+        );
+        delete_operation(s, "regis", &w.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn import_mode_same_day_as_point_goes_before_it(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        let point = |data: &AppData| {
+            let pea = data.accounts.iter().find(|a| a.id == "pea").unwrap();
+            cash_at(data, pea, d("2026-11-27"))
+        };
+        // Normal keeps today's order: after the point, later entries shift.
+        let normal = apply_mode(s, fee("2026-11-27", 1.99), Mode::Normal).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("27/11", 1050.0), ("27/11", 1048.01), ("29/11", 998.01)])
+        );
+        delete_operation(s, "regis", &normal.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+        // Import: before the point, which stays the day's closing balance; nothing after it shifts.
+        let imported = apply_mode(s, fee("2026-11-27", 1.99), Mode::Import).unwrap();
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &imported), [(0.0, 1098.01)]);
+        assert_eq!(
+            november(&data),
+            rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("27/11", 1098.01), ("27/11", 1050.0), ("29/11", 1000.0)])
+        );
+        assert_eq!(point(&data), 1050.0, "the point closes the day");
+        delete_operation(s, "regis", &imported.id).unwrap();
+        assert_eq!(snapshot(s), initial, "apply then delete: initial state, bit for bit");
+        // A funded buy that day: deposit then settlement, both before the point.
+        let order = Op::Buy {
+            account_id: "pea".into(),
+            date: d("2026-11-27"),
+            position_id: Some("cw8".into()),
+            new_line: None,
+            shares: 1.0,
+            price: 500.0,
+            deposit: 500.0,
+            paid: true,
+            fees: 0.0,
+            deductible: false,
+        };
+        let buy = apply_mode(s, order, Mode::Import).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[
+                ("01/11", 1000.0),
+                ("10/11", 1100.0),
+                ("27/11", 1600.0),
+                ("27/11", 1100.0),
+                ("27/11", 1050.0),
+                ("29/11", 1000.0),
+            ])
+        );
+        delete_operation(s, "regis", &buy.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn import_mode_reverse_undo_after_transient_negative_restores_state(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        // The withdrawal applied first leaves cash negative until the deposit dated before it.
+        let lines = [withdrawal("2026-11-05", 1200.0), deposit("2026-11-03", 500.0)];
+        let created = write_with(s, |uow| {
+            lines.iter().map(|op| apply_in_write_mode(uow, "regis", op, late(), Mode::Import)).collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[
+                ("01/11", 1000.0),
+                ("03/11", 1500.0),
+                ("05/11", 300.0),
+                ("10/11", 400.0),
+                ("27/11", 1050.0),
+                ("29/11", 1000.0),
+            ])
+        );
+        let undo = |mode: Mode| {
+            write_with(s, |uow| created.iter().rev().try_for_each(|op| delete_in_write(uow, "regis", &op.id, mode)))
+        };
+        // Normal: the deposit's removal goes negative on 05/11, refused, nothing written.
+        let imported = snapshot(s);
+        let refused = undo(Mode::Normal);
+        assert!(matches!(refused, Err(StorageError::Conflict(m)) if m == "Annulation impossible : espèces négatives le 05/11/2026"));
+        assert_eq!(snapshot(s), imported);
+        // Import: reverse order goes through and restores the state exactly.
+        undo(Mode::Import).unwrap();
+        assert_eq!(snapshot(s), initial, "import undone: initial state, bit for bit");
+    }
+
+    fn import_mode_several_points_same_day_goes_before_the_first(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        // A second point on 27/11, after the first (today's order).
+        apply_mode(s, correction("2026-11-27", 1060.0), Mode::Normal).unwrap();
+        let initial = snapshot(s);
+        let points = rows(&[("01/11", 1000.0), ("10/11", 1100.0), ("27/11", 1050.0), ("27/11", 1060.0), ("29/11", 1010.0)]);
+        assert_eq!(november(&regis(s)), points);
+        let f = apply_mode(s, fee("2026-11-27", 1.99), Mode::Import).unwrap();
+        assert_eq!(
+            november(&regis(s)),
+            rows(&[
+                ("01/11", 1000.0),
+                ("10/11", 1100.0),
+                ("27/11", 1098.01),
+                ("27/11", 1050.0),
+                ("27/11", 1060.0),
+                ("29/11", 1010.0),
+            ]),
+            "before the first point, no point changes"
+        );
+        write_with(s, |uow| delete_in_write(uow, "regis", &f.id, Mode::Import)).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn import_mode_apply_then_delete_restores_state(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let initial = snapshot(s);
+        let lines = [
+            deposit("2026-11-03", 250.0),
+            fee("2026-11-05", 1.99),
+            Op::Interest { account_id: "pea".into(), date: d("2026-11-08"), amount: 3.21 },
+            withdrawal("2026-11-12", 30.0),
+            Op::Buy {
+                account_id: "pea".into(),
+                date: d("2026-11-15"),
+                position_id: Some("cw8".into()),
+                new_line: None,
+                shares: 2.0,
+                price: 40.0,
+                deposit: 100.0,
+                paid: true,
+                fees: 1.5,
+                deductible: false,
+            },
+            Op::Sell {
+                account_id: "pea".into(),
+                date: d("2026-11-20"),
+                position_id: "cw8".into(),
+                shares: 1.0,
+                price: 41.2,
+                fees: 0.99,
+            },
+        ];
+        // Like an import: every line in one write.
+        let created = write_with(s, |uow| {
+            lines.iter().map(|op| apply_in_write_mode(uow, "regis", op, late(), Mode::Import)).collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap();
+        let data = regis(s);
+        assert_ne!(snapshot(s), initial);
+        assert_eq!(november(&data).last().unwrap(), &("29/11".to_string(), 1000.0), "points unchanged");
+        assert!(november(&data).contains(&("27/11".to_string(), 1050.0)));
+
+        // An edited line keeps its id and its place in the journal.
+        let fee_id = created[1].id.clone();
+        let place = |data: &AppData| data.operations.iter().position(|o| o.id == fee_id);
+        let at = place(&data);
+        let edited = write_with(s, |uow| {
+            update_in_write(uow, "regis", &fee_id, &fee("2026-11-13", 2.5), late(), Mode::Import)
+        })
+        .unwrap();
+        assert_eq!(edited.id, fee_id);
+        assert_eq!(place(&regis(s)), at);
+        assert!(november(&regis(s)).contains(&("27/11".to_string(), 1050.0)));
+        // The same edit in Normal is refused (before the point), nothing written.
+        let before = snapshot(s);
+        let normal = write_with(s, |uow| {
+            update_in_write(uow, "regis", &fee_id, &fee("2026-11-14", 2.5), late(), Mode::Normal)
+        });
+        assert!(matches!(normal, Err(StorageError::Invalid(m)) if m == BEFORE_POINT));
+        assert_eq!(snapshot(s), before);
+
+        // Undo the import (last line first), in one write.
+        write_with(s, |uow| created.iter().rev().try_for_each(|op| delete_in_write(uow, "regis", &op.id, Mode::Import))).unwrap();
+        assert_eq!(snapshot(s), initial, "import undone: initial state, bit for bit");
+    }
+
+    fn preview_with_never_commits(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let before = h.fingerprint();
+        let count = regis(s).operations.len();
+        let out = preview_with(s, |uow| {
+            let op = apply_in_write_mode(uow, "regis", &fee("2026-11-15", 1.99), late(), Mode::Import)?;
+            assert!(uow.data("regis")?.operations.iter().any(|o| o.id == op.id), "visible inside the preview");
+            Ok(42)
+        });
+        assert_eq!(out.unwrap(), 42);
+        assert_eq!(h.fingerprint(), before, "nothing written");
+        assert_eq!(regis(s).operations.len(), count);
+        // A real write afterwards goes through.
+        apply_mode(s, fee("2026-11-15", 1.99), Mode::Import).unwrap();
+        assert_eq!(regis(s).operations.len(), count + 1);
+    }
+
+    fn preview_with_returns_inner_error(h: &dyn Harness) {
+        let s = h.store();
+        setup_points(s);
+        let before = h.fingerprint();
+        // The engine's refusal, as is.
+        let refused =
+            preview_with(s, |uow| apply_in_write_mode(uow, "regis", &fee("2026-11-15", 1.99), late(), Mode::Normal));
+        assert!(matches!(refused, Err(StorageError::Invalid(m)) if m == BEFORE_POINT));
+        // An error after changes: its own, never the one that discards the preview.
+        let failed: Result<(), StorageError> = preview_with(s, |uow| {
+            apply_in_write_mode(uow, "regis", &fee("2026-11-15", 1.99), late(), Mode::Import)?;
+            Err(StorageError::NotFound("line 3".into()))
+        });
+        assert!(matches!(failed, Err(StorageError::NotFound(m)) if m == "line 3"));
+        assert_eq!(h.fingerprint(), before, "nothing written");
+    }
+
     macro_rules! on_both_backends {
         ($($name:ident),* $(,)?) => {
             mod json_backend {
@@ -1854,6 +2369,17 @@ mod tests {
         fee_then_delete_restores_state,
         sell_fees_reduce_proceeds_keep_avg,
         sell_without_fees_field_still_parses,
+        import_mode_fee_before_anchor_shifts_until_next_anchor,
+        normal_mode_still_refuses_before_anchor,
+        import_mode_buy_before_anchor_moves_cash,
+        import_mode_sell_before_anchor_moves_proceeds,
+        import_mode_accepts_negative_cash_between_points,
+        import_mode_same_day_as_point_goes_before_it,
+        import_mode_reverse_undo_after_transient_negative_restores_state,
+        import_mode_several_points_same_day_goes_before_the_first,
+        import_mode_apply_then_delete_restores_state,
+        preview_with_never_commits,
+        preview_with_returns_inner_error,
         backdating_shifts_later_computed_balances_up_to_the_next_statement,
         backdated_trades_respect_the_statement_and_the_shares_history,
         a_full_sale_keeps_the_line_and_undo_out_of_order_stays_coherent,
