@@ -883,6 +883,8 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
         }
     }
     // 12 → 13: every account follows its type for projects (serde default None).
+    // 13 → 14: no statement import yet (serde defaults) ; agent tokens live in
+    //          shares.json (`kind` absent = read link).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }

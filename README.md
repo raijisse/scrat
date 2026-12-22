@@ -203,8 +203,9 @@ extensions:
 
 Modèle local : donne le texte du PDF, pas une image ; coupe la réflexion ; Gemma 4 12B au minimum.
 
-Vérifié : Claude Code et Claude Desktop (22/12). Codex / ChatGPT de bureau, LM Studio et Goose : d'après
-leurs docs, pas testés.
+Vérifié le 22/12/2026 : Claude Code, un import complet puis son annulation ; Claude Desktop, le bloc
+`mcp-remote` jusqu'à `list_accounts`. Codex / ChatGPT de bureau, LM Studio et Goose : d'après leurs
+docs, pas testés.
 
 ## Ce qui sort de ton serveur
 
