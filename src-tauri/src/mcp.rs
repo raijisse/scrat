@@ -75,23 +75,24 @@ pub async fn handle(
             }
             rpc_ok(id, call_tool(&ctx, &perimeter, name, args).await)
         }
-        "prompts/list" => rpc_ok(
-            id,
-            json!({ "prompts": [{
-                "name": schema::PROMPT_NAME,
-                "title": "Importer un relevé",
-                "description": "Règles pour saisir un relevé bancaire dans Scrat."
-            }] }),
-        ),
+        "prompts/list" => {
+            let prompts: Vec<Value> = schema::PROMPTS
+                .iter()
+                .map(|(name, title, description)| json!({ "name": name, "title": title, "description": description }))
+                .collect();
+            rpc_ok(id, json!({ "prompts": prompts }))
+        }
         "prompts/get" => {
-            if params.get("name").and_then(Value::as_str) != Some(schema::PROMPT_NAME) {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+            let Some(text) = schema::prompt_by_name(name) else {
                 return rpc_error(id, INVALID_PARAMS, "Prompt inconnu");
-            }
+            };
+            let description = schema::PROMPTS.iter().find(|p| p.0 == name).map(|p| p.2).unwrap_or_default();
             rpc_ok(
                 id,
                 json!({
-                    "description": "Règles pour saisir un relevé bancaire dans Scrat.",
-                    "messages": [{ "role": "user", "content": { "type": "text", "text": schema::prompt_text() } }]
+                    "description": description,
+                    "messages": [{ "role": "user", "content": { "type": "text", "text": text } }]
                 }),
             )
         }
@@ -702,6 +703,20 @@ mod tests {
             assert_eq!(t["inputSchema"]["type"], "object");
             walk(&t["inputSchema"], 0, t["name"].as_str().unwrap());
         }
+    }
+
+    #[tokio::test]
+    async fn prompts_list_has_two_prompts() {
+        let f = fixture("mcp-prompts");
+        let router = f.router();
+        let v = rpc(&router, "owner-token", json!({"jsonrpc":"2.0","id":1,"method":"prompts/list"})).await;
+        let names: Vec<&str> = v["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["import-statement", "boursobank-pea"]);
+        let v = rpc(&router, "owner-token", json!({"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"boursobank-pea"}})).await;
+        let text = v["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.contains("COUPONS ECHEANCE") && text.contains("closing_lines") && text.contains("Date opération"));
+        let v = rpc(&router, "owner-token", json!({"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"nope"}})).await;
+        assert!(v["error"].is_object());
     }
 
     #[tokio::test]

@@ -12,6 +12,13 @@ pub const DEFAULT_VERSION: &str = "2025-06-18";
 pub const TOOL_NAMES: [&str; 5] = ["list_accounts", "check_import", "save_import", "undo_import", "list_imports"];
 
 pub const PROMPT_NAME: &str = "import-statement";
+pub const PROMPT_BOURSOBANK: &str = "boursobank-pea";
+
+/// (name, title, description) of each prompt.
+pub const PROMPTS: [(&str, &str, &str); 2] = [
+    (PROMPT_NAME, "Importer un relevé", "Règles pour saisir un relevé bancaire dans Scrat."),
+    (PROMPT_BOURSOBANK, "Relevé PEA BoursoBank", "Relevé d'espèces d'un PEA BoursoBank, champ par champ."),
+];
 
 /// Rules of an import, one sentence each.
 const RULES: &str = "\
@@ -33,6 +40,33 @@ pub fn instructions() -> String {
 
 pub fn prompt_text() -> String {
     format!("Importe un relevé dans Scrat. Règles :\n{RULES}")
+}
+
+/// Text of a prompt by name.
+pub fn prompt_by_name(name: &str) -> Option<String> {
+    match name {
+        PROMPT_NAME => Some(prompt_text()),
+        PROMPT_BOURSOBANK => Some(boursobank_prompt_text()),
+        _ => None,
+    }
+}
+
+/// BoursoBank PEA cash statement: where each field sits on the page.
+pub fn boursobank_prompt_text() -> String {
+    format!(
+        "Importe un relevé PEA BoursoBank (« Extrait de votre compte en EUR — Compte à vue P.E.A. ») dans Scrat.\n\
+Correspondances :\n\
+- `Période Du … au …` : `period_from` / `period_to`.\n\
+- `Solde au` : `opening_cash`. `Nouveau solde en EUR` : `closing_cash`. Un « 1 » isolé avant « Nouveau solde » est parasite : vérifie départ + crédits − débits = nouveau solde.\n\
+- `VIR Virement depuis BoursoBank` : `deposit`.\n\
+- `COUPONS ECHEANCE` : `dividend`.\n\
+- `ACHAT COMPTANT` : `buy`. `Nom de la valeur` : ligne choisie par son nom dans `list_accounts` (`position_id`), ex. « AMUND.PEA MOND.ETF » est Amundi PEA Monde, pas l'ETF Émergents. `Quantité` : `shares`. Le débit tel qu'imprimé, frais compris : `amount`.\n\
+- `VENTE COMPTANT` : `sell`, même principe avec le crédit.\n\
+- Colonne « Date opération », jamais « Date valeur ».\n\
+- C'est un relevé d'espèces : pas d'ISIN, pas de cours, pas de liste de titres. N'envoie jamais `closing_lines`.\n\
+- Tout autre libellé : demande à l'utilisateur.\n\
+Règles générales :\n{RULES}"
+    )
 }
 
 fn operation_schema() -> Value {

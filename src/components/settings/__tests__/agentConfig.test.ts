@@ -25,4 +25,14 @@ describe("clientConfigs", () => {
     const json = JSON.parse(desktop.snippet);
     expect(json.mcpServers.scrat.env.SCRAT_AUTH).toBe("Bearer tok");
   });
+  it("Goose block is YAML with uri", () => {
+    const goose = configs.find((c) => c.id === "goose")!;
+    expect(goose.snippet).toContain(`uri: ${url}`);
+    expect(goose.snippet).toContain('Authorization: "Bearer tok"');
+  });
+  it("Codex block keeps the token in ~/.codex/.env", () => {
+    const codex = configs.find((c) => c.id === "codex")!;
+    expect(codex.snippet).toContain("SCRAT_TOKEN=tok");
+    expect(codex.snippet).not.toContain("export");
+  });
 });

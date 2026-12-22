@@ -26,31 +26,42 @@ export function clientConfigs(url: string, token: string): ClientConfig[] {
     {
       id: "claude-code",
       label: "Claude Code",
+      where: "Terminal",
       snippet: `claude mcp add --transport http scrat ${url} --header "Authorization: Bearer ${token}"`,
     },
     {
       id: "claude-desktop",
       label: "Claude Desktop",
-      where: "claude_desktop_config.json",
+      where: "claude_desktop_config.json (Réglages › Développeur)",
       snippet: JSON.stringify(desktop, null, 2),
     },
     {
       id: "codex",
       label: "ChatGPT / Codex",
       where: "~/.codex/config.toml",
-      snippet: `[mcp_servers.scrat]\nurl = "${url}"\nbearer_token_env_var = "SCRAT_TOKEN"\n\n# shell\nexport SCRAT_TOKEN=${token}`,
+      snippet: `[mcp_servers.scrat]\nurl = "${url}"\nbearer_token_env_var = "SCRAT_TOKEN"\n\n# ~/.codex/.env\nSCRAT_TOKEN=${token}`,
     },
     {
       id: "lm-studio",
       label: "LM Studio",
-      where: "mcp.json",
+      where: "~/.lmstudio/mcp.json",
       snippet: JSON.stringify(lmStudio, null, 2),
     },
     {
       id: "goose",
       label: "Goose (Ollama)",
-      where: "Extension distante, Streamable HTTP",
-      snippet: `URL : ${url}\nEn-tête : Authorization: Bearer ${token}`,
+      where: "~/.config/goose/config.yaml",
+      snippet: [
+        "extensions:",
+        "  scrat:",
+        "    type: streamable_http",
+        "    name: scrat",
+        "    enabled: true",
+        `    uri: ${url}`,
+        "    headers:",
+        `      Authorization: "Bearer ${token}"`,
+        "    timeout: 300",
+      ].join("\n"),
     },
   ];
 }

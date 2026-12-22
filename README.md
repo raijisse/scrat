@@ -130,6 +130,77 @@ L'en-tête est facultatif, les colonnes peuvent être dans n'importe quel ordre,
 compte du fichier à un compte de Scrat ; les lignes déjà saisies (même compte, même date, même solde)
 sont repérées et ignorées.
 
+## Agent IA (MCP)
+
+Ton agent lit tes relevés et les saisit dans Scrat. Il n'atteint ton serveur que depuis un ordinateur du
+réseau Tailscale (claude.ai, ChatGPT web et mobile : pas encore).
+
+1. Réglages › Agent IA › choisis l'accès › **Créer le jeton** (affiché une seule fois).
+2. Copie le bloc de ton client (`<url>` = `https://<ton-serveur>/mcp`, `<token>` = le jeton).
+3. Dans l'agent, lance le prompt `import-statement` (ou `boursobank-pea` pour un PEA BoursoBank) avec le PDF.
+4. L'agent appelle `list_accounts` puis `check_import` et te montre le résumé ; tu dis « go » ; il appelle
+   `save_import`. `undo_import` annule un import.
+
+**Claude Code**
+
+```sh
+claude mcp add --transport http scrat <url> --header "Authorization: Bearer <token>"
+```
+
+**Claude Desktop** (`claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "scrat": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "<url>", "--header", "Authorization:${SCRAT_AUTH}"],
+      "env": { "SCRAT_AUTH": "Bearer <token>" }
+    }
+  }
+}
+```
+
+**ChatGPT / Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.scrat]
+url = "<url>"
+bearer_token_env_var = "SCRAT_TOKEN"
+
+# ~/.codex/.env
+SCRAT_TOKEN=<token>
+```
+
+**LM Studio** (`~/.lmstudio/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "scrat": { "url": "<url>", "headers": { "Authorization": "Bearer <token>" } }
+  }
+}
+```
+
+**Goose (Ollama)** (`~/.config/goose/config.yaml`)
+
+```yaml
+extensions:
+  scrat:
+    type: streamable_http
+    name: scrat
+    enabled: true
+    uri: <url>
+    headers:
+      Authorization: "Bearer <token>"
+    timeout: 300
+```
+
+Modèle local : donne le texte du PDF, pas une image ; coupe la réflexion ; Gemma 4 12B au minimum.
+
+Vérifié : Claude Code et Claude Desktop (22/12). Codex / ChatGPT de bureau, LM Studio et Goose : d'après
+leurs docs, pas testés.
+
 ## Ce qui sort de ton serveur
 
 Scrat n'envoie **aucune** donnée personnelle et n'a **aucune** télémétrie. Deux appels sortants existent :
