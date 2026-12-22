@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { useScope } from "../../ScopeContext";
@@ -63,17 +63,20 @@ export function AgentSettings() {
   // Profiles of the current view: each member of a household view, else the open profile.
   const viewIds = members.length > 0 ? members.map((m) => m.id) : currentProfile ? [currentProfile] : [];
   const viewKey = viewIds.join("|");
+  const importsSeq = useRef(0);
   const loadImports = useCallback(async () => {
-    try {
-      const ids = viewKey ? viewKey.split("|") : [];
-      const lists = await Promise.all(ids.map(async (profileId) => {
-        const res = await invoke<unknown>("list_imports", { profileId });
-        return (Array.isArray(res) ? (res as ImportRecord[]) : []).map((r) => ({ ...r, profileId }));
-      }));
-      setImports(lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at)));
-    } catch (e) {
-      setImportsError(errorText(e));
-    }
+    const seq = ++importsSeq.current;
+    setImportsError(null);
+    const ids = viewKey ? viewKey.split("|") : [];
+    const results = await Promise.allSettled(ids.map(async (profileId) => {
+      const res = await invoke<unknown>("list_imports", { profileId });
+      return (Array.isArray(res) ? (res as ImportRecord[]) : []).map((r) => ({ ...r, profileId }));
+    }));
+    if (seq !== importsSeq.current) return; // a newer load superseded this one
+    const loaded = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    setImports(loaded.sort((a, b) => b.created_at.localeCompare(a.created_at)));
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) setImportsError(errorText(failed.reason));
   }, [viewKey]);
   useEffect(() => { void loadTokens(); void loadImports(); }, [loadTokens, loadImports]);
 

@@ -146,8 +146,8 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   create_share: { label: "Parents", profileId: "alice" },
   list_shares: undefined,
   revoke_share: { id: "s1" },
-  list_imports: undefined,
-  undo_import: { id: "i1" },
+  list_imports: { profileId: "alice" },
+  undo_import: { id: "i1", profileId: "alice" },
 };
 
 interface Route {

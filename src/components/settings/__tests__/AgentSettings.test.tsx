@@ -124,6 +124,23 @@ describe("Réglages › Agent IA", () => {
     appData.profiles = [{ id: "camille", name: "Camille", color: "#000" }];
   });
 
+  it("household view: one member's list failing still shows the others' imports and the error in the imports card", async () => {
+    members = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_shares") return [];
+      if (cmd === "list_imports") {
+        if (args?.profileId === "sam") throw new Error("Sam indisponible.");
+        return [rec("c1")];
+      }
+      return null;
+    });
+    render(<AgentSettings />);
+    expect(await screen.findByTestId("import-row-c1")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Sam indisponible.");
+    expect(alert.closest("section")?.getAttribute("aria-labelledby")).toBe("agent-imports-title");
+  });
+
   it("client tabs wrap instead of overflowing", async () => {
     render(<AgentSettings />);
     fireEvent.click(await screen.findByRole("button", { name: /Créer le jeton/ }));

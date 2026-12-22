@@ -563,8 +563,8 @@ describe("démo : couverture des commandes", () => {
       import_data: { bundle: {} },
       create_share: { label: "Parents", profileId: "camille" },
       revoke_share: { id: "demo-share-1" },
-      list_imports: undefined,
-      undo_import: { id: "i1" },
+      list_imports: { profileId: "camille" },
+      undo_import: { id: "i1", profileId: "camille" },
     };
     for (const cmd of WEB_COMMANDS) {
       const run = invoke(cmd, ARGS[cmd]);
