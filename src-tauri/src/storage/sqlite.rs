@@ -3048,7 +3048,7 @@ mod tests {
         let dir = TempDir::new("sqlite-upgrade-v13");
         let mut expected = old_base(dir.path(), 13, |s| {
             ops::replace_data(s, "eva", pre_v14(rich_data())).unwrap();
-            ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+            ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
         });
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v13-fresh");

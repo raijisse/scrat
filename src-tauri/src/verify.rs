@@ -271,7 +271,7 @@ mod tests {
     use super::*;
     use crate::storage::contract::{households_fixture, rich_data, small_data};
     use crate::storage::migrate::migrate;
-    use crate::storage::{ops, write_with, Profile, ShareTarget, Store};
+    use crate::storage::{ops, write_with, Profile, ShareKind, ShareTarget, Store};
     use crate::testutil::TempDir;
 
     fn profile(id: &str) -> Profile {
@@ -289,7 +289,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
         s.config_or_init().unwrap();
     }
 

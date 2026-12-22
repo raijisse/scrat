@@ -30,7 +30,7 @@ fn seed_instance(t: &common::TestEnv) {
         ..Default::default()
     }).unwrap();
     t.store().config_or_init().unwrap();
-    storage::ops::add_share(t.store(), "Parent".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
+    storage::ops::add_share(t.store(), "Parent".into(), None, storage::ShareTarget::Profile("camille".into()), storage::ShareKind::Read).unwrap();
 }
 
 #[test]

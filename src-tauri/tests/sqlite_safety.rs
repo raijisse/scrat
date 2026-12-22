@@ -286,7 +286,7 @@ fn a_share_of_a_profile_the_restore_removes_is_dropped_on_both_backends() {
     for store in [&js as &dyn Store, &sq] {
         ops::add_profile(store, profile("eva")).unwrap();
         ops::add_profile(store, profile("zoe")).unwrap();
-        let share = ops::add_share(store, "Zoé".into(), None, scrat_lib::storage::ShareTarget::Profile("zoe".into())).unwrap();
+        let share = ops::add_share(store, "Zoé".into(), None, scrat_lib::storage::ShareTarget::Profile("zoe".into()), scrat_lib::storage::ShareKind::Read).unwrap();
         let report = backup::import_bundle(store, backup::parse_bundle(&bytes).unwrap()).unwrap();
         assert!(
             report.dropped.iter().any(|o| o.kind == "lien de partage" && o.id == share.id && o.profile == "zoe"),

@@ -1322,7 +1322,7 @@ pub fn purge_orphans(base: &Path, apply: bool) -> Result<PurgeReport, MigrationE
 mod tests {
     use super::*;
     use crate::storage::contract::{households_fixture, rich_data, small_data};
-    use crate::storage::model::{EnvelopeType, Entry, Position, PropertyUpdate, ShareTarget, ShareToken};
+    use crate::storage::model::{EnvelopeType, Entry, Position, PropertyUpdate, ShareKind, ShareTarget, ShareToken};
     use crate::storage::ops;
     use crate::testutil::TempDir;
     use chrono::NaiveDate;
@@ -1349,7 +1349,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
         s.config_or_init().unwrap();
         fs::create_dir_all(dir.join("ancien")).unwrap();
         fs::write(
@@ -1709,7 +1709,7 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
         ops::add_entry(&db, "regis", pea.clone(), day, 0.0, 4321.0, false).unwrap();
         ops::add_profile(&db, profile("zoe")).unwrap();
-        ops::add_share(&db, "Zoé".into(), None, ShareTarget::Profile("zoe".into())).unwrap();
+        ops::add_share(&db, "Zoé".into(), None, ShareTarget::Profile("zoe".into()), ShareKind::Read).unwrap();
         let deposit = crate::storage::operations::Op::Deposit { account_id: pea, date: day, amount: 5.0, deductible: false };
         let batch = crate::storage::operations::Batch { ops: vec![deposit], replaces: vec![], expected_cash: None };
         crate::storage::operations::apply_batch(&db, "regis", batch, day).unwrap();

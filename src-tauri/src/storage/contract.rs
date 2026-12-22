@@ -705,7 +705,7 @@ fn reads_and_no_op_writes_write_nothing(h: &dyn Harness) {
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
     ops::replace_data(s, "eva", rich_data()).unwrap();
     ops::set_household(s, households_fixture().households[0].clone()).unwrap();
-    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
     let before = h.fingerprint();
 
     s.load_data("eva").unwrap();
@@ -825,7 +825,7 @@ fn a_profile_dropped_from_the_list_keeps_its_data(h: &dyn Harness) {
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
     ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
     ops::replace_data(s, "eva", rich_data()).unwrap();
-    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
     write_with(s, |uow| {
         uow.put_profiles(vec![profile("regis", "Régis")]);
         Ok(())
@@ -977,8 +977,8 @@ fn export_then_import_is_identical(h: &dyn Harness) {
 fn restore_trashes_absent_profiles_and_keeps_shares(h: &dyn Harness) {
     let s = h.store();
     populate(s);
-    let kept = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
-    let foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into())).unwrap();
+    let kept = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
+    let foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into()), ShareKind::Read).unwrap();
 
     // La sauvegarde ne connaît que eva (données modifiées) et un nouveau profil.
     let mut bundle = backup::export_bundle(s).unwrap();
@@ -1286,10 +1286,10 @@ fn households_and_shares_persist(h: &dyn Harness) {
     assert_eq!(s.households().unwrap().households.len(), 2);
 
     let now = Utc::now();
-    let eva = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
-    let foyer = ops::add_share(s, "Foyer".into(), Some(now + chrono::Duration::days(1)), ShareTarget::Household("foyer".into()))
+    let eva = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
+    let foyer = ops::add_share(s, "Foyer".into(), Some(now + chrono::Duration::days(1)), ShareTarget::Household("foyer".into()), ShareKind::Read)
         .unwrap();
-    let expired = ops::add_share(s, "Vieux".into(), Some(now - chrono::Duration::seconds(1)), ShareTarget::Profile("regis".into()))
+    let expired = ops::add_share(s, "Vieux".into(), Some(now - chrono::Duration::seconds(1)), ShareTarget::Profile("regis".into()), ShareKind::Read)
         .unwrap();
     // Lien d'avant le périmètre (ni profil ni foyer), et lien vers un foyer disparu.
     let legacy = ShareToken {
@@ -1356,7 +1356,7 @@ fn imports_round_trip(h: &dyn Harness) {
 fn agent_share_kind_round_trips(h: &dyn Harness) {
     let s = h.store();
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
-    let read = ops::add_share(s, "Lien".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let read = ops::add_share(s, "Lien".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
     assert_eq!(read.kind, ShareKind::Read);
     write_with(s, |uow| {
         let tokens = &mut uow.shares_mut()?.tokens;
@@ -1629,8 +1629,8 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     }
     ops::delete_household(s, "a-vide").unwrap();
     step("foyers", json!(null), &mut check);
-    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
-    let share_foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into())).unwrap();
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
+    let share_foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into()), ShareKind::Read).unwrap();
     step("partages", json!([share, share_foyer.clone()]), &mut check);
     step("partage retiré", json!(ops::remove_share(s, &share_foyer.id).unwrap()), &mut check);
     // Profil « dossier seul » puis listé, renommé, supprimé.

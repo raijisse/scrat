@@ -7,7 +7,7 @@
 //! n'écrivent rien.
 
 use super::model::{
-    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
+    ShareKind,    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
     validate_profile_id, Account, AllocationTarget, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride, PaceRule,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget, ZoneWeight,
 };
@@ -50,6 +50,7 @@ pub fn add_share(
     label: String,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
     target: ShareTarget,
+    kind: ShareKind,
 ) -> Result<ShareToken, StorageError> {
     write_with(store, |uow| {
         let (profile_id, household_id) = match target {
@@ -74,7 +75,7 @@ pub fn add_share(
             expires_at,
             profile_id,
             household_id,
-            kind: Default::default(),
+            kind,
         };
         uow.shares_mut()?.tokens.push(token.clone());
         Ok(token)
@@ -1035,11 +1036,11 @@ mod tests {
     #[test]
     fn share_target_must_exist() {
         let (_dir, s) = store("ops-share-target");
-        let err = add_share(&s, "x".into(), None, ShareTarget::Profile("zzz".into())).unwrap_err();
+        let err = add_share(&s, "x".into(), None, ShareTarget::Profile("zzz".into()), ShareKind::Read).unwrap_err();
         assert!(matches!(err, StorageError::NotFound(_)), "{err}");
-        let err = add_share(&s, "x".into(), None, ShareTarget::Household("nope".into())).unwrap_err();
+        let err = add_share(&s, "x".into(), None, ShareTarget::Household("nope".into()), ShareKind::Read).unwrap_err();
         assert!(matches!(err, StorageError::NotFound(_)), "{err}");
-        assert!(add_share(&s, "x".into(), None, ShareTarget::Profile("../x".into())).is_err());
+        assert!(add_share(&s, "x".into(), None, ShareTarget::Profile("../x".into()), ShareKind::Read).is_err());
         assert!(s.shares().unwrap().tokens.is_empty(), "rien de créé");
     }
 
@@ -1049,7 +1050,7 @@ mod tests {
         assert!(s.shares().unwrap().tokens.is_empty());
         add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
 
-        let created = add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        let created = add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into()), ShareKind::Read).unwrap();
         assert_eq!(created.label, "Marie");
         assert_eq!(created.profile_id.as_deref(), Some("eva"));
         assert!(!created.token.is_empty() && !created.id.is_empty());

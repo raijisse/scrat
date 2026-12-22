@@ -222,7 +222,10 @@ struct SetHouseholdPayload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Owner,
+    /// Read-only share link.
     ReadOnly,
+    /// Agent token: reads like a share link, writes only through `POST /mcp`.
+    Agent,
 }
 
 /// Ce qu'un appel peut voir. Propriétaire et liens d'avant le périmètre :
@@ -247,7 +250,7 @@ impl Perimeter {
 /// des autres profils (la liste des profils est filtrée par get_profiles).
 /// Tout le reste sans {profile} lui est refusé (cours de tous les profils,
 /// partages, export…).
-const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin", "/api/candles"];
+const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin", "/api/candles", "/mcp"];
 
 #[derive(Deserialize)]
 struct TokenQuery {
@@ -296,19 +299,27 @@ async fn auth_middleware(
             profiles: share.visible_profiles(&households),
             household: share.household_id.clone(),
         };
-        (Scope::ReadOnly, perimeter)
+        let scope = match share.kind {
+            storage::ShareKind::Read => Scope::ReadOnly,
+            storage::ShareKind::Agent => Scope::Agent,
+        };
+        (scope, perimeter)
     };
 
-    if scope == Scope::ReadOnly
-        && matches!(
-            *req.method(),
-            axum::http::Method::POST
-                | axum::http::Method::PUT
-                | axum::http::Method::DELETE
-                | axum::http::Method::PATCH
-        )
-    {
-        return Err(StatusCode::FORBIDDEN);
+    let is_write = matches!(
+        *req.method(),
+        axum::http::Method::POST | axum::http::Method::PUT | axum::http::Method::DELETE | axum::http::Method::PATCH
+    );
+    if is_write {
+        let is_mcp_post = *req.method() == axum::http::Method::POST
+            && matched.as_ref().map(|m| m.as_str()) == Some("/mcp");
+        match scope {
+            Scope::Owner => {}
+            // Read link: reads only. Agent token: reads + POST /mcp only.
+            Scope::ReadOnly => return Err(StatusCode::FORBIDDEN),
+            Scope::Agent if !is_mcp_post => return Err(StatusCode::FORBIDDEN),
+            Scope::Agent => {}
+        }
     }
 
     // Lien limité : chaque {profile} du chemin doit être dans son périmètre
@@ -1406,6 +1417,9 @@ struct CreateShareReq {
     profile_id: Option<String>,
     #[serde(default)]
     household_id: Option<String>,
+    /// `read` (default) or `agent`.
+    #[serde(default)]
+    kind: storage::ShareKind,
 }
 
 /// Cible d'un nouveau lien : un profil ou un foyer, jamais « tout ».
@@ -1424,7 +1438,7 @@ async fn post_shares(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
     let target = share_target(body.profile_id, body.household_id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let share = storage::ops::add_share(&*ctx.store, body.label, body.expires_at, target).map_err(storage_err)?;
+    let share = storage::ops::add_share(&*ctx.store, body.label, body.expires_at, target, body.kind).map_err(storage_err)?;
     Ok(Json(share))
 }
 
@@ -1446,6 +1460,31 @@ async fn delete_share(
     let removed = storage::ops::remove_share(&*ctx.store, &id).map_err(storage_err)?;
     if !removed { return Err((StatusCode::NOT_FOUND, "share not found".into())); }
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// Imports (agent-driven entries): list, undo
+// ---------------------------------------------------------------------------
+
+/// Owner, or a read/agent token whose perimeter includes `{profile}`
+/// (enforced by `auth_middleware`).
+async fn get_imports(
+    AxumState(ctx): AxumState<AppCtx>,
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let records = storage::imports::list_imports(&*ctx.store, &profile).map_err(storage_err)?;
+    Ok(Json(records))
+}
+
+/// Owner only: an agent token cannot undo its own imports.
+async fn post_undo_import(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let record = storage::imports::undo_import(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(record))
 }
 
 // ---------------------------------------------------------------------------
@@ -1659,6 +1698,8 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/isin", get(isin_handler))
         .route("/api/quotes", get(get_quotes_handler))
+        .route("/api/imports/{profile}", get(get_imports))
+        .route("/api/imports/{profile}/{id}/undo", post(post_undo_import))
         .route("/api/shares", post(post_shares).get(get_shares))
         .route("/api/shares/{id}", axum::routing::delete(delete_share))
         .route("/api/export", get(get_export))
@@ -1932,7 +1973,7 @@ mod tests {
     async fn profile_share_reads_its_profile_only() {
         let t = TestServer::new("share-profile-perimeter");
         three_profiles_and_a_household(&t);
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
 
         for uri in ["/api/all/eva", "/api/accounts/eva", "/api/portfolio/eva/acc", "/api/search-ticker?q=cw8"] {
@@ -1958,7 +1999,7 @@ mod tests {
     async fn profile_share_lists_only_its_profile_and_sees_no_household() {
         let t = TestServer::new("share-profile-lists");
         three_profiles_and_a_household(&t);
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
@@ -1984,7 +2025,7 @@ mod tests {
     async fn household_share_reads_its_declarants_and_their_household() {
         let t = TestServer::new("share-household-perimeter");
         three_profiles_and_a_household(&t);
-        let share = ops::add_share(t.store(), "Conseiller".into(), None, storage::ShareTarget::Household("f".into())).unwrap();
+        let share = ops::add_share(t.store(), "Conseiller".into(), None, storage::ShareTarget::Household("f".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
 
         for uri in ["/api/all/eva", "/api/all/regis"] {
@@ -2032,7 +2073,7 @@ mod tests {
     async fn whoami_tells_owner_from_a_limited_share() {
         let t = TestServer::new("share-whoami");
         three_profiles_and_a_household(&t);
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(get_as("/api/whoami", "owner-token")).await.unwrap();
@@ -2169,6 +2210,123 @@ mod tests {
             .body(Body::empty()).unwrap();
         assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::UNAUTHORIZED,
                    "token capability expiré → 401");
+    }
+
+    fn send(method: &str, uri: &str, token: &str, body: Option<&str>) -> Request<Body> {
+        let mut b = Request::builder().method(method).uri(uri).header("authorization", format!("Bearer {token}"));
+        if body.is_some() {
+            b = b.header("content-type", "application/json");
+        }
+        b.body(body.map_or_else(Body::empty, |s| Body::from(s.to_string()))).unwrap()
+    }
+
+    fn agent_share(t: &TestServer, profile: &str) -> storage::ShareToken {
+        ops::add_share(t.store(), "Agent".into(), None, storage::ShareTarget::Profile(profile.into()), storage::ShareKind::Agent).unwrap()
+    }
+
+    #[tokio::test]
+    async fn agent_token_can_read() {
+        let t = TestServer::new("agent-read");
+        three_profiles_and_a_household(&t);
+        let share = agent_share(&t, "eva");
+        let router = t.router("owner-token");
+        for uri in ["/api/all/eva", "/api/accounts/eva", "/api/imports/eva", "/api/profiles", "/api/whoami"] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+        }
+        // Same perimeter as a read link: nothing outside it.
+        for uri in ["/api/all/regis", "/api/imports/regis", "/api/shares", "/api/export"] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_token_cannot_post_operation() {
+        let t = TestServer::new("agent-no-write");
+        three_profiles_and_a_household(&t);
+        let share = agent_share(&t, "eva");
+        let router = t.router("owner-token");
+        let cases = [
+            ("POST", "/api/operation/eva", Some("{}")),
+            ("POST", "/api/shares", Some(r#"{"label":"x","profile_id":"eva","kind":"agent"}"#)),
+            ("PUT", "/api/profiles/eva", Some("{}")),
+            ("DELETE", "/api/profiles/eva", None),
+            ("POST", "/api/imports/eva/whatever/undo", None),
+        ];
+        for (m, uri, body) in cases {
+            let resp = router.clone().oneshot(send(m, uri, &share.token, body)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{m} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn create_agent_share() {
+        let t = TestServer::new("agent-create");
+        known_profile(&t, "regis");
+        let router = t.router("owner-token");
+        let r = router.clone()
+            .oneshot(send("POST", "/api/shares", "owner-token", Some(r#"{"label":"IA","profile_id":"regis","kind":"agent"}"#)))
+            .await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = router.clone()
+            .oneshot(send("POST", "/api/shares", "owner-token", Some(r#"{"label":"Lien","profile_id":"regis"}"#)))
+            .await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let list = router.oneshot(get_as("/api/shares", "owner-token")).await.unwrap();
+        let v: serde_json::Value = serde_json::from_str(&body_text(list).await).unwrap();
+        let kinds: Vec<(&str, &str)> = v.as_array().unwrap().iter()
+            .map(|s| (s["label"].as_str().unwrap(), s["kind"].as_str().unwrap())).collect();
+        assert_eq!(kinds, [("IA", "agent"), ("Lien", "read")]);
+    }
+
+    #[tokio::test]
+    async fn list_and_undo_imports_routes() {
+        use storage::imports::{save_import, ImportKind, ImportOp, ImportRequest};
+        let t = TestServer::new("imports-routes");
+        known_profile(&t, "regis");
+        let account = storage::Account {
+            id: "pea".into(), label: "PEA".into(), initial_balance: 0.0, target: 0.0, color: "#7c6fd8".into(),
+            target_history: Default::default(), total_deposits: Some(500.0), envelope_type: storage::EnvelopeType::Pea,
+            opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
+            modified_at: storage::epoch(), abroad: false, for_projects: None,
+        };
+        ops::replace_data(t.store(), "regis", storage::AppData { accounts: vec![account], ..storage::AppData::empty() }).unwrap();
+        let d = |m, day| chrono::NaiveDate::from_ymd_opt(2026, m, day).unwrap();
+        let req = ImportRequest {
+            profile: None, account: "pea".into(), source: "test".into(), period_from: d(11, 1), period_to: d(11, 30),
+            operations: vec![ImportOp {
+                date: d(11, 5), kind: ImportKind::Deposit, isin: None, position_id: None, ticker: None, label: None,
+                shares: None, price: None, fees: None, amount: Some(100.0),
+            }],
+            opening_cash: None, closing_cash: None, closing_lines: vec![],
+        };
+        let saved = save_import(t.store(), "regis", &req, &Default::default(), &Default::default(), d(12, 1)).unwrap();
+        let id = saved.import_id.expect("import written");
+        let agent = agent_share(&t, "regis");
+        let router = t.router("owner-token");
+
+        for token in ["owner-token", agent.token.as_str()] {
+            let resp = router.clone().oneshot(get_as("/api/imports/regis", token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let v: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+            assert_eq!(v.as_array().unwrap().len(), 1);
+            assert_eq!(v[0]["id"], id.as_str());
+        }
+        let uri = format!("/api/imports/regis/{id}/undo");
+        let resp = router.clone().oneshot(send("POST", &uri, &agent.token, None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        assert!(t.store().load_data("regis").unwrap().imports[0].undone_at.is_none());
+
+        let resp = router.clone().oneshot(send("POST", &uri, "owner-token", None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert!(!v["undone_at"].is_null());
+        // Undoing twice is idempotent (the record comes back as is).
+        let resp = router.clone().oneshot(send("POST", &uri, "owner-token", None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let resp = router.oneshot(send("POST", "/api/imports/regis/nope/undo", "owner-token", None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -2368,7 +2526,7 @@ mod tests {
         known_profile(&t, "eva");
         let pea = ops::add_account(t.store(), "regis", "PEA".into(), storage::EnvelopeType::Pea, 0.0, 0.0, None, Some(0.0))
             .unwrap();
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let deposit = |amount: f64, date: &str| {
             format!(r#"{{"kind":"deposit","account_id":"{}","date":"{date}","amount":{amount}}}"#, pea.id)
@@ -2488,7 +2646,7 @@ mod tests {
             },
         )
         .unwrap();
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2584,7 +2742,7 @@ mod tests {
     async fn ticker_zones_route_writes_for_the_owner_and_reaches_all_data() {
         let t = TestServer::new("ticker-zones-http");
         known_profile(&t, "regis");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2624,7 +2782,7 @@ mod tests {
     async fn allocation_targets_and_pace_rules_are_written_by_the_owner_only() {
         let t = TestServer::new("lot-d-http");
         known_profile(&t, "regis");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2666,7 +2824,7 @@ mod tests {
     async fn seen_insights_routes_read_and_mark_for_the_owner_only() {
         let t = TestServer::new("seen-insights-http");
         known_profile(&t, "regis");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2722,7 +2880,7 @@ mod tests {
         let t = TestServer::new("subscriptions-http");
         known_profile(&t, "regis");
         known_profile(&t, "eva");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2804,7 +2962,7 @@ mod tests {
         let t = TestServer::new("projects-http");
         known_profile(&t, "regis");
         known_profile(&t, "eva");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2886,7 +3044,7 @@ mod tests {
     async fn pinned_project_writes_for_the_owner_only_and_shows_in_all_data() {
         let t = TestServer::new("pinned-project-http");
         known_profile(&t, "regis");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -2932,7 +3090,7 @@ mod tests {
         known_profile(&t, "eva");
         let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 2_000.0, 0.0, None, Some(2_000.0))
             .unwrap();
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -3005,7 +3163,7 @@ mod tests {
     async fn watchlist_and_alerts_write_for_the_owner_only_and_show_in_all_data() {
         let t = TestServer::new("market-http");
         known_profile(&t, "camille");
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("camille".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -3085,7 +3243,7 @@ mod tests {
         t.ctx.prices.save(&prices);
         let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None)
             .unwrap();
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -3257,7 +3415,7 @@ mod tests {
             .unwrap();
             ids.push(storage::plan_ops::add_plan(t.store(), profile, fields).unwrap().id);
         }
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();
@@ -3302,7 +3460,7 @@ mod tests {
         let maison = ops::add_property(t.store(), "regis", "Maison".into(), 300_000.0, 1.0).unwrap();
         ops::add_property_update(t.store(), "regis", maison.id.clone(), NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(), 310_000.0, Some(190_000.0))
             .unwrap();
-        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into()), storage::ShareKind::Read).unwrap();
         let router = t.router("owner-token");
         let call = |req: Request<Body>| {
             let router = router.clone();

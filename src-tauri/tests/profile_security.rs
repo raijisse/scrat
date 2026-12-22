@@ -105,7 +105,7 @@ async fn limited_share_is_refused_on_every_route_outside_its_profile() {
     for id in ["eva", "regis"] {
         storage::ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
     }
-    let share = storage::ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+    let share = storage::ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into()), storage::ShareKind::Read).unwrap();
     let before = files_under(&dir);
     for other in ["regis", "zzz", "..%2F..%2Fescaped"] {
         for (method, path) in PROFILE_ROUTES {
