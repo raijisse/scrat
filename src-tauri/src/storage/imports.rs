@@ -8,7 +8,7 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::model::{validate_profile_id, AppData, StorageError};
+use super::model::{validate_profile_id, AppData, Position, StorageError};
 use super::operations::{
     apply_in_write_mode, delete_in_write, entry_places, update_in_write, update_in_write_at, EntryPlace, Mode, NewLine, Op,
 };
@@ -139,7 +139,8 @@ pub struct Verdict {
     /// Index of the statement line in `ImportRequest.operations`.
     pub index: usize,
     pub status: Status,
-    /// The entered operation matched (Correct / Fix).
+    /// The entered operation matched (Correct / Fix); Counted: the point
+    /// that holds the line.
     pub operation_id: Option<String>,
     pub changes: Vec<String>,
     /// Fix: the corrected operation. Add: the new one. Else None.
@@ -670,20 +671,15 @@ pub(crate) fn plan_import(
 
     let line_of = |i: usize| lines.iter().find(|l| l.i == i);
 
-    // 3b. A point's contribution no single line matched: the statement's
-    // deposits less withdrawals since the point before it are in it, never
-    // imported. A window the statement shows whole is added up: equal,
-    // already right; different, said. Shown in part, it can't be.
+    // 3b. A point's contribution: the statement's deposits less withdrawals
+    // since the point before it are in it, never imported. With the line
+    // matched to its contribution, if any. A window the statement shows
+    // whole is added up: equal, already right; different, said. Shown in
+    // part, it can't be. A lone match stays a match.
     let points = super::operations::statement_days(data, &req.account);
     for (id, day, contribution) in paid_in_points(data, &req.account) {
-        let matched = slots.iter().zip(&used).any(|(sl, &u)| {
-            u && sl.embedded && sl.kind == ImportKind::Deposit && existing[sl.owner].id == id
-        });
-        if matched {
-            continue;
-        }
         let prev = points.iter().copied().filter(|p| *p < day).max();
-        let inside: Vec<usize> = (0..verdicts.len())
+        let others: Vec<usize> = (0..verdicts.len())
             .filter(|&k| {
                 let v = &verdicts[k];
                 let src = &req.operations[v.index];
@@ -693,12 +689,16 @@ pub(crate) fn plan_import(
                     && src.date <= day
             })
             .collect();
-        if inside.is_empty() {
+        if others.is_empty() {
             continue;
         }
+        // The point has no other slot: a line pointing at it matched its contribution.
+        let slot_line =
+            (0..verdicts.len()).find(|&k| verdicts[k].status == Status::Correct && verdicts[k].operation_id.as_deref() == Some(id.as_str()));
+        let group: Vec<usize> = slot_line.into_iter().chain(others).collect();
         let point = day.format("%d/%m/%Y");
         let whole = prev.and_then(|p| p.succ_opt()).is_some_and(|first| first >= req.period_from) && day <= req.period_to;
-        let sum: f64 = inside
+        let sum: f64 = group
             .iter()
             .filter_map(|&k| line_of(verdicts[k].index))
             .map(|l| cash_effect(l.src, l.total))
@@ -712,14 +712,12 @@ pub(crate) fn plan_import(
             warnings.push(Issue { index: None, message: format!("point du {point} : {said}") });
             Some(format!("dans le point du {point} ({said})"))
         };
-        for k in inside {
+        for k in group {
             let v = &mut verdicts[k];
             v.op = None;
+            v.operation_id = Some(id.clone());
             match &reason {
-                None => {
-                    v.status = Status::Correct;
-                    v.operation_id = Some(id.clone());
-                }
+                None => v.status = Status::Correct,
                 Some(r) => {
                     v.status = Status::Counted;
                     v.reason = Some(r.clone());
@@ -729,25 +727,48 @@ pub(crate) fn plan_import(
     }
 
     // 3c. A buy or sale on a line a point recounted on or after its day is
-    // in that count: applying it would count its shares twice.
+    // in that count: applying it would count its shares twice. A line
+    // correction sets the shares without the cash: it can't hold the
+    // movement, which must be entered first.
     for v in verdicts.iter_mut().filter(|v| v.status == Status::Add) {
         let Some(l) = line_of(v.index) else { continue };
         let Target::Position(pid) = &l.target else { continue };
         if !is_securities(l.src.kind) {
             continue;
         }
-        if let Some(day) = first_recount(data, &req.account, pid, l.src.date) {
-            v.status = Status::Counted;
-            v.op = None;
-            v.reason = Some(format!("d\u{e9}j\u{e0} compt\u{e9} par le point du {}", day.format("%d/%m/%Y")));
+        let Some(recount) = first_recount(data, &req.account, pid, l.src.date) else { continue };
+        if recount.fix {
+            let label = data.positions.iter().find(|p| &p.id == pid).map(|p| p.label.as_str()).unwrap_or(pid);
+            let (what, it, enter) = match l.src.kind {
+                ImportKind::Buy => ("Achat", "cet achat", "l'achat"),
+                _ => ("Vente", "cette vente", "la vente"),
+            };
+            err!(
+                Some(l.i),
+                format!(
+                    "{what} {} \u{d7} {label} du {} : parts corrig\u{e9}es le {} apr\u{e8}s {it}. \
+                     Saisis {enter} \u{e0} la main ou supprime la correction, puis relance.",
+                    fmt_shares(l.shares), l.src.date.format("%d/%m/%Y"), recount.date.format("%d/%m/%Y")
+                ),
+            );
+            continue;
         }
+        v.status = Status::Counted;
+        v.op = None;
+        v.operation_id = Some(recount.id);
+        v.reason = Some(format!("d\u{e9}j\u{e0} compt\u{e9} par le point du {}", recount.date.format("%d/%m/%Y")));
     }
 
     // 4. Oversell check (after matching: what the statement itself adds or
     // sells on the line, and the sale being corrected, count). A sale a point
     // already counted is not applied: nothing to check.
-    let counted: Vec<usize> = verdicts.iter().filter(|v| v.status == Status::Counted).map(|v| v.index).collect();
-    for l in lines.iter().filter(|l| l.src.kind == ImportKind::Sell && !l.before && !counted.contains(&l.i)) {
+    let skip: Vec<usize> = verdicts
+        .iter()
+        .filter(|v| v.status == Status::Counted)
+        .map(|v| v.index)
+        .chain(errors.iter().filter_map(|e| e.index))
+        .collect();
+    for l in lines.iter().filter(|l| l.src.kind == ImportKind::Sell && !l.before && !skip.contains(&l.i)) {
         let Target::Position(pid) = &l.target else { continue };
         let Some(pos) = data.positions.iter().find(|p| &p.id == pid) else { continue };
         let mut held = super::operations::shares_base(pos, l.src.date);
@@ -1245,7 +1266,7 @@ fn run(
             }
         }
         if errors.is_empty() {
-            recon = reconcile(uow.data(profile)?, req, &isins_after);
+            recon = reconcile(uow.data(profile)?, req, &isins_after, &verdicts);
             errors.append(&mut recon.errors);
         }
     }
@@ -1304,17 +1325,75 @@ pub(crate) const SHARES_HINT: &str =
 /// Marker of the error for a new line the statement names without a ticker.
 pub(crate) const NEEDS_TICKER: &str = "donner le ticker";
 
+/// What the lines a point after `period_to` holds (left out, or matched to
+/// its contribution) move by `period_to`: Scrat's value there doesn't hold
+/// them yet. The cash, unless a balance point lies between the line and
+/// `period_to`; the shares by line, unless a recount does.
+#[derive(Default)]
+struct Pending {
+    cash: f64,
+    shares: HashMap<String, f64>,
+}
+
+fn pending(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String>, verdicts: &[Verdict]) -> Pending {
+    let to = req.period_to;
+    let anchors = super::operations::statement_days(data, &req.account);
+    let mut out = Pending::default();
+    for v in verdicts {
+        let Some(point) = v.operation_id.as_ref().and_then(|id| data.operations.iter().find(|o| &o.id == id)) else { continue };
+        let held = match v.status {
+            Status::Counted => true,
+            Status::Correct => point.kind == super::model::OpKind::Releve,
+            _ => false,
+        };
+        if !held || point.date <= to {
+            continue;
+        }
+        let src = &req.operations[v.index];
+        if !anchors.iter().any(|d| (src.date..=to).contains(d)) {
+            out.cash += signed_total(src);
+        }
+        if !is_securities(src.kind) {
+            continue;
+        }
+        let Some(line) = statement_line(data, &req.account, isins, src) else { continue };
+        if recount_in(data, &req.account, &line.id, src.date, to).is_none() {
+            let n = src.shares.unwrap_or(0.0);
+            *out.shares.entry(line.id.clone()).or_default() += if src.kind == ImportKind::Buy { n } else { -n };
+        }
+    }
+    out
+}
+
+/// The held line a statement line names, as the planner resolves it:
+/// `position_id`, else the ISIN, else the ticker.
+fn statement_line<'a>(data: &'a AppData, account: &str, isins: &HashMap<String, String>, src: &ImportOp) -> Option<&'a Position> {
+    let mut held = data.positions.iter().filter(move |p| p.account_id == account);
+    if let Some(id) = nz(&src.position_id) {
+        return held.find(|p| p.id == id);
+    }
+    if let Some(isin) = nz(&src.isin) {
+        if let Some(p) = held.clone().find(|p| isins.get(&p.id).map(String::as_str) == Some(isin)) {
+            return Some(p);
+        }
+    }
+    let ticker = nz(&src.ticker)?;
+    held.find(|p| p.ticker.eq_ignore_ascii_case(ticker))
+}
+
 /// The state after the import against the statement's end of period: cash
 /// on the evening of `period_to` (or, with `opening_cash`, the period's
 /// change: an older gap does not block a right statement), and the shares
-/// of each line of `closing_lines`.
-fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String>) -> Reconciled {
+/// of each line of `closing_lines`; both with what a point after
+/// `period_to` holds (`pending`).
+fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String>, verdicts: &[Verdict]) -> Reconciled {
     use super::operations::{cash_at, shares_base, statement_days};
     let mut r = Reconciled::default();
     let Some(account) = data.accounts.iter().find(|a| a.id == req.account) else { return r };
     let (from, to) = (req.period_from, req.period_to);
     let point = statement_days(data, &account.id).into_iter().filter(|d| (from..=to).contains(d)).max();
-    let end = cash_at(data, account, to);
+    let held = pending(data, req, isins, verdicts);
+    let end = cash_at(data, account, to) + held.cash;
     let eve = from.pred_opt().unwrap_or(from);
     let start = cash_at(data, account, eve);
     let earlier_gap = req.opening_cash.filter(|open| (start - open).abs() > EPS_AMOUNT);
@@ -1356,7 +1435,7 @@ fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String
                 let isin = nz(&c.isin)?;
                 data.positions.iter().filter(in_account).find(|p| isins.get(&p.id).map(String::as_str) == Some(isin))
             });
-        let ours = line.map_or(0.0, |p| shares_base(p, to));
+        let ours = line.map_or(0.0, |p| shares_base(p, to) + held.shares.get(&p.id).copied().unwrap_or(0.0));
         if (ours - c.shares).abs() <= EPS_SHARES {
             same += 1;
             continue;
@@ -1381,28 +1460,36 @@ fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String
     r
 }
 
-/// The account's recounts of a line (a statement listing it, a line
-/// correction), by day: for shares, what a balance point is for cash.
-fn recounts<'a>(data: &'a AppData, account: &'a str, position_id: &'a str) -> impl Iterator<Item = NaiveDate> + 'a {
-    data.operations
-        .iter()
-        .filter(move |o| o.account_id.as_deref() == Some(account))
-        .filter(move |o| match serde_json::from_value::<Op>(o.request.clone()) {
-            Ok(Op::Releve { positions, .. }) => positions.iter().any(|l| l.position_id == position_id),
-            Ok(Op::PositionFix { position_id: p, .. }) => p == position_id,
-            _ => false,
-        })
-        .map(|o| o.date)
+/// A recount of a line: a statement listing it, or a line correction
+/// (`fix`: the shares without the cash).
+struct Recount {
+    id: String,
+    date: NaiveDate,
+    fix: bool,
+}
+
+/// The account's recounts of a line, in journal order: for shares, what a
+/// balance point is for cash.
+fn recounts<'a>(data: &'a AppData, account: &'a str, position_id: &'a str) -> impl Iterator<Item = Recount> + 'a {
+    data.operations.iter().filter(move |o| o.account_id.as_deref() == Some(account)).filter_map(move |o| {
+        let fix = match serde_json::from_value::<Op>(o.request.clone()) {
+            Ok(Op::Releve { positions, .. }) if positions.iter().any(|l| l.position_id == position_id) => false,
+            Ok(Op::PositionFix { position_id: p, .. }) if p == position_id => true,
+            _ => return None,
+        };
+        Some(Recount { id: o.id.clone(), date: o.date, fix })
+    })
 }
 
 /// The last recount of a line in [from, to].
 fn recount_in(data: &AppData, account: &str, position_id: &str, from: NaiveDate, to: NaiveDate) -> Option<NaiveDate> {
-    recounts(data, account, position_id).filter(|d| (from..=to).contains(d)).max()
+    recounts(data, account, position_id).map(|r| r.date).filter(|d| (from..=to).contains(d)).max()
 }
 
-/// The first recount of a line on or after `from`: it counted what moved before it.
-fn first_recount(data: &AppData, account: &str, position_id: &str, from: NaiveDate) -> Option<NaiveDate> {
-    recounts(data, account, position_id).filter(|d| *d >= from).min()
+/// The first recount of a line on or after `from` (the first entered, on
+/// one day): it counted what moved before it.
+fn first_recount(data: &AppData, account: &str, position_id: &str, from: NaiveDate) -> Option<Recount> {
+    recounts(data, account, position_id).filter(|r| r.date >= from).min_by_key(|r| r.date)
 }
 
 /// The account's points that say what was paid in since the one before:
@@ -1495,6 +1582,11 @@ fn describe_line(data: &AppData, account: &str, isins: &HashMap<String, String>,
         ImportKind::Buy => format!("Achat {} \u{d7} {label}", fmt_shares(src.shares.unwrap_or(0.0))),
         ImportKind::Sell => format!("Vente {} \u{d7} {label}", fmt_shares(src.shares.unwrap_or(0.0))),
     };
+    (what, signed_total(src))
+}
+
+/// The cash a statement line moves, signed: its amount, else `n × p ± fees`.
+fn signed_total(src: &ImportOp) -> f64 {
     let fees = src.fees.map(f64::abs).unwrap_or(0.0);
     let total = match (src.amount, src.shares, src.price) {
         (Some(a), _, _) => a.abs(),
@@ -1502,7 +1594,7 @@ fn describe_line(data: &AppData, account: &str, isins: &HashMap<String, String>,
         (None, Some(n), Some(p)) => n * p - fees,
         _ => 0.0,
     };
-    (what, cash_effect(src, total))
+    cash_effect(src, total)
 }
 
 /// An entered operation as the summary shows it (`Achat 10 × Amundi…`, `Versement 100,00 €`).
@@ -3461,15 +3553,124 @@ mod store_tests {
         assert_eq!(p.avg_cost, 400.0);
     }
 
-    fn buy_before_a_line_fix_is_counted(h: &dyn Harness) {
+    fn buy_before_a_line_fix_is_refused(h: &dyn Harness) {
         let s = h.store();
         setup(s);
         enter(s, vec![deposit(d(11, 3), 1000.0)]);
-        // A line fix applies today (01/12).
+        // A line fix applies today (01/12): shares, no cash.
         enter(s, vec![Op::PositionFix { position_id: "cw8".into(), shares: 15.0, avg_cost: 400.0, asset_class: None }]);
-        let r = check(s, &request(vec![trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]));
+        let before = h.fingerprint();
+        let message = "Achat 5 \u{d7} Amundi MSCI World du 20/11/2026 : parts corrig\u{e9}es le 01/12/2026 apr\u{e8}s cet achat. \
+                       Saisis l'achat \u{e0} la main ou supprime la correction, puis relance.";
+        let bare = request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]);
+        for req in [bare.clone(), closing(bare, 1250.0, 15.0)] {
+            let r = check(s, &req);
+            assert_eq!(r.errors, vec![Issue { index: Some(1), message: message.into() }]);
+            assert!(matches!(save(s, &req), Err(StorageError::Invalid(ref m)) if m == message));
+            assert_eq!(h.fingerprint(), before, "refused: nothing written");
+        }
+        let r = check(s, &request(vec![trade(ImportKind::Sell, d(11, 20), 3.0, 50.0, 0.0)]));
+        let sale = "Vente 3 \u{d7} Amundi MSCI World du 20/11/2026 : parts corrig\u{e9}es le 01/12/2026 apr\u{e8}s cette vente. \
+                    Saisis la vente \u{e0} la main ou supprime la correction, puis relance.";
+        assert_eq!(r.errors, vec![Issue { index: Some(0), message: sale.into() }]);
+    }
+
+    fn left_out_buy_held_by_a_point_after_the_period_reconciles(h: &dyn Harness) {
+        let s = h.store();
+        recounted(s, 1250.0, 15.0);
+        let mut req = closing(
+            request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]),
+            1250.0,
+            15.0,
+        );
+        req.period_to = d(11, 25);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert_eq!(statuses(&r), [Status::Correct, Status::Counted]);
+        assert!(r.summary.contains("\nEsp\u{e8}ces au 25/11 : 1 250,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        assert!(r.summary.contains("\nParts au 25/11 : 1 ligne = relev\u{e9} \u{2713}"), "{}", r.summary);
+        let before = h.fingerprint();
+        let saved = save(s, &req).unwrap();
+        assert_eq!(saved.import_id, None, "nothing written for that line");
+        assert_eq!(h.fingerprint(), before);
+        assert_eq!(cw8(s).shares, 15.0);
+    }
+
+    fn left_out_deposit_held_by_a_point_after_the_period_reconciles(h: &dyn Harness) {
+        let s = h.store();
+        paid_in_point(s, true);
+        let mut req = closing(request(vec![cash(ImportKind::Deposit, d(11, 5), 600.0)]), 1100.0, 10.0);
+        req.period_to = d(11, 20);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
         assert_eq!(statuses(&r), [Status::Counted]);
-        assert_eq!(r.verdicts[0].reason.as_deref(), Some("d\u{e9}j\u{e0} compt\u{e9} par le point du 01/12/2026"));
+        assert!(r.summary.contains("\nEsp\u{e8}ces au 20/11 : 1 100,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        let before = h.fingerprint();
+        assert_eq!(save(s, &req).unwrap().import_id, None);
+        assert_eq!(h.fingerprint(), before);
+    }
+
+    fn left_out_buy_held_by_a_point_inside_the_period_adds_nothing(h: &dyn Harness) {
+        let s = h.store();
+        recounted(s, 1250.0, 15.0);
+        let req = closing(
+            request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]),
+            1250.0,
+            15.0,
+        );
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert!(r.summary.contains("\nEsp\u{e8}ces au 30/11 : 1 250,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        assert!(r.summary.contains("\nParts au 30/11 : 1 ligne = relev\u{e9} \u{2713}"), "{}", r.summary);
+    }
+
+    fn left_out_buy_after_a_cash_point_in_the_period_moves_only_shares(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        // The cash after the buy typed on 22/11; the line recounted on 27/11.
+        enter(s, vec![deposit(d(11, 3), 1000.0)]);
+        enter(s, vec![correction(d(11, 22), 1250.0)]);
+        enter(s, vec![releve(d(11, 27), 1250.0, 0.0, &[("cw8", 15.0)])]);
+        let mut req = closing(
+            request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]),
+            1250.0,
+            15.0,
+        );
+        req.period_to = d(11, 25);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert!(r.summary.contains("\nEsp\u{e8}ces au 25/11 : 1 250,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        assert!(r.summary.contains("\nParts au 25/11 : 1 ligne = relev\u{e9} \u{2713}"), "{}", r.summary);
+    }
+
+    fn deposits_beside_the_one_matching_a_points_contribution_are_not_added(h: &dyn Harness) {
+        // 1 000 on 20/11 matches the contribution slot (7 days); on 05/11 it is too far (22 days).
+        for day in [d(11, 20), d(11, 5)] {
+            let whole = JsonHarness::new("beside_whole");
+            let s = whole.store();
+            paid_in_point(s, true);
+            let req = request(vec![cash(ImportKind::Deposit, day, 1000.0), cash(ImportKind::Deposit, d(11, 12), 200.0)]);
+            let r = check(s, &req);
+            assert_eq!(statuses(&r), [Status::Counted, Status::Counted], "{day}");
+            let warning = "point du 27/11/2026 : vers\u{e9} 1 000,00 \u{20ac} \u{2260} relev\u{e9} 1 200,00 \u{20ac}";
+            assert!(r.warnings.contains(&issue(warning)), "{day}: {:?}", r.warnings);
+            let before = whole.fingerprint();
+            assert_eq!(save(s, &req).unwrap().import_id, None);
+            assert_eq!(whole.fingerprint(), before);
+            assert_eq!(total_deposits(s), 1500.0, "versé unchanged");
+        }
+        // The same lines, the point's window straddling the period: covered, no warning.
+        let s = h.store();
+        paid_in_point(s, false);
+        let req = request(vec![cash(ImportKind::Deposit, d(11, 20), 1000.0), cash(ImportKind::Deposit, d(11, 12), 200.0)]);
+        let r = check(s, &req);
+        assert_eq!(statuses(&r), [Status::Counted, Status::Counted]);
+        assert!(r.verdicts.iter().all(|v| v.reason.as_deref() == Some("compris dans le point du 27/11/2026")), "{:?}", r.verdicts);
+        assert!(!r.warnings.iter().any(|w| w.message.contains("point du")), "{:?}", r.warnings);
+        let before = h.fingerprint();
+        assert_eq!(save(s, &req).unwrap().import_id, None);
+        assert_eq!(h.fingerprint(), before);
+        assert_eq!(total_deposits(s), 1500.0);
     }
 
     /// A point on 27/11 at 1 500, with 1 000 paid in since the one before:
@@ -3646,7 +3847,12 @@ mod store_tests {
         undo_after_a_movement_after_it_deleted_stays_after_its_point,
         buy_before_a_recount_is_counted_by_the_point,
         sale_before_a_recount_is_counted_by_the_point,
-        buy_before_a_line_fix_is_counted,
+        buy_before_a_line_fix_is_refused,
+        left_out_buy_held_by_a_point_after_the_period_reconciles,
+        left_out_deposit_held_by_a_point_after_the_period_reconciles,
+        left_out_buy_held_by_a_point_inside_the_period_adds_nothing,
+        left_out_buy_after_a_cash_point_in_the_period_moves_only_shares,
+        deposits_beside_the_one_matching_a_points_contribution_are_not_added,
         deposits_making_up_a_points_contribution_are_already_right,
         deposits_not_making_up_a_points_contribution_are_not_imported,
         deposits_in_a_point_the_statement_shows_in_part_are_covered,
