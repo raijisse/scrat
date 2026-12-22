@@ -208,39 +208,56 @@ fn drop_nulls(v: &mut Value) {
     }
 }
 
-/// serde's complaint, in French and without its position.
+/// serde's complaint, in French: a missing field, else an invalid value
+/// (with the accepted ones, for a choice).
 fn fr_error(e: &serde_json::Error) -> String {
     let msg = e.to_string();
-    let msg = msg.split(" at line ").next().unwrap_or(&msg);
-    match msg.strip_prefix("missing field ") {
-        Some(field) => format!("champ {field} manquant"),
-        None => format!("valeur invalide : {msg}"),
+    if let Some(field) = msg.strip_prefix("missing field ") {
+        return format!("champ {} manquant", field.split(" at line ").next().unwrap_or(field));
     }
+    match msg.split_once("expected one of ") {
+        Some((_, choices)) => format!("valeur invalide, attendu : {choices}"),
+        None => "valeur invalide".to_string(),
+    }
+}
+
+/// `value` read as a `T`; an error names the field it is about, after
+/// `at` (`operations[3]` → `operations[3].amount : valeur invalide`).
+fn read_as<T: serde::de::DeserializeOwned>(value: Value, at: &str) -> Result<T, String> {
+    serde_path_to_error::deserialize(value).map_err(|e| {
+        let what = fr_error(e.inner());
+        let field = e.path().to_string();
+        match (at.is_empty(), field.as_str()) {
+            (true, ".") => what,
+            (true, _) => format!("{field} : {what}"),
+            (false, ".") => format!("{at} : {what}"),
+            (false, _) => format!("{at}.{field} : {what}"),
+        }
+    })
 }
 
 /// The list `key` of the arguments, item by item, so an error says which one.
 fn parse_items<T: serde::de::DeserializeOwned>(args: &mut Value, key: &str) -> Result<Vec<T>, String> {
     let Some(raw) = args.as_object_mut().and_then(|m| m.remove(key)) else { return Ok(vec![]) };
     let Value::Array(items) = raw else { return Err(format!("`{key}` doit être une liste.")) };
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| serde_json::from_value::<T>(item).map_err(|e| format!("{key}[{i}] : {}", fr_error(&e))))
-        .collect()
+    items.into_iter().enumerate().map(|(i, item)| read_as::<T>(item, &format!("{key}[{i}]"))).collect()
 }
 
 fn parse_request(mut args: Value) -> Result<ImportRequest, String> {
     drop_nulls(&mut args);
     let operations: Vec<ImportOp> = parse_items(&mut args, "operations")?;
     let closing_lines: Vec<ClosingLine> = parse_items(&mut args, "closing_lines")?;
-    let mut req: ImportRequest = serde_json::from_value(match args {
-        Value::Object(mut m) => {
-            m.insert("operations".into(), json!([]));
-            Value::Object(m)
-        }
-        other => other,
-    })
-    .map_err(|e| format!("Arguments invalides : {}", fr_error(&e)))?;
+    let mut req: ImportRequest = read_as(
+        match args {
+            Value::Object(mut m) => {
+                m.insert("operations".into(), json!([]));
+                Value::Object(m)
+            }
+            other => other,
+        },
+        "",
+    )
+    .map_err(|e| format!("Arguments invalides : {e}"))?;
     req.operations = operations;
     req.closing_lines = closing_lines;
     Ok(req)
@@ -850,6 +867,25 @@ mod tests {
         let r = call(&router, "owner-token", "check_import", args).await;
         assert_eq!(r["isError"], true);
         assert_eq!(r["content"][0]["text"], "operations[1] : champ `kind` manquant");
+        // A wrong value: its field, in French.
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["operations"][0]["amount"] = json!("cent");
+        let r = call(&router, "owner-token", "check_import", args).await;
+        assert_eq!(r["content"][0]["text"], "operations[0].amount : valeur invalide");
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["operations"][0]["kind"] = json!("versement");
+        let r = call(&router, "owner-token", "check_import", args).await;
+        assert_eq!(
+            r["content"][0]["text"],
+            "operations[0].kind : valeur invalide, attendu : `deposit`, `withdrawal`, `buy`, `sell`, `dividend`, `fee`"
+        );
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["period_from"] = json!("hier");
+        let r = call(&router, "owner-token", "check_import", args).await;
+        assert_eq!(r["content"][0]["text"], "Arguments invalides : period_from : valeur invalide");
         // null for a left-out field is the same as absent.
         let mut args = statement();
         args["profile"] = json!("regis");
