@@ -574,6 +574,14 @@ pub(crate) fn import_record(id: &str, undone_at: Option<DateTime<Utc>>) -> Impor
         corrected: vec![Corrected {
             operation_id: "op-old".into(),
             before: super::operations::Op::Deposit { account_id: "pea".into(), date: day(2026, 11, 5), amount: 0.1 + 0.2, deductible: false },
+            places: Some(vec![super::operations::EntryPlace {
+                account_id: "pea".into(),
+                date: day(2026, 11, 5),
+                points: 1,
+                rank: 0,
+                prev_point: Some("op-point".into()),
+                next_points: vec![super::operations::NextPoint { point: "op-close".into(), movements: 2 }],
+            }]),
         }],
         confirmed: vec![ConfirmedOccurrence { plan_id: "dca".into(), date: day(2026, 11, 30) }],
         summary: "1 ajoutée, 1 corrigée, 1 échéance".into(),

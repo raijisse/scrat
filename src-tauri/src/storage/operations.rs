@@ -33,6 +33,7 @@ use super::model::{
 use super::store::{write_with, Store, Uow};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -378,7 +379,7 @@ pub(crate) fn statement_days(data: &AppData, account_id: &str) -> Vec<NaiveDate>
 
 /// Espèces au soir du jour `date` : la dernière saisie du jour l'emporte
 /// (ordre d'insertion), comme `latest_balance`.
-fn cash_at(data: &AppData, account: &Account, date: NaiveDate) -> f64 {
+pub(crate) fn cash_at(data: &AppData, account: &Account, date: NaiveDate) -> f64 {
     data.entries
         .iter()
         .enumerate()
@@ -427,18 +428,74 @@ enum Cash {
     Balance(f64),
 }
 
-/// How an operation applies. `Import` (lines of a bank statement, the bank's
-/// truth) may date a cash movement before the account's last balance point:
-/// it shifts the computed entries up to the next point, so a point's balance
-/// never changes. A movement dated on a point's own day goes before that
-/// point (the point stays the day's closing balance). Cash going negative
-/// between points is not refused (several lines apply in one write, in any
-/// order; the import reconciles at the end), nor when undoing an import, in
-/// any order. A future date is refused in both modes.
+/// How an operation applies. A future date is refused in every mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
+    /// Typed by hand.
     Normal,
+    /// Lines of a bank statement (the bank's truth), and undoing an import.
+    /// A cash movement may be dated before the account's last balance point:
+    /// it shifts the computed entries up to the next point, so a point's
+    /// balance never changes. A new movement dated on a point's own day goes
+    /// before that day's first point (the point stays the day's closing
+    /// balance); an edited one keeps its place among its day's entries. Cash
+    /// going negative is not refused (several lines apply in one write, in
+    /// any order; the import reconciles at the end).
     Import,
+    /// A hand edit or deletion of an operation an import added or corrected:
+    /// the import's dating and placement, but cash going negative is refused
+    /// as in `Normal`.
+    ImportedEdit,
+}
+
+impl Mode {
+    /// `Import` or `ImportedEdit`: dating and placement of an import.
+    fn imports(self) -> bool {
+        self != Mode::Normal
+    }
+}
+
+/// Where an entry sits on its day, by the day's points (balances stated,
+/// each named by `point_key`): before `next_points`, the day's points after
+/// it, with the movements between; else after `prev_point`, the point just
+/// before it, at `rank` among the entries after it (0 = right after it);
+/// else after as many points as `points`. Other writes on the day may move
+/// it among movements, never across a point. Defaults: earlier builds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryPlace {
+    pub account_id: String,
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub points: usize,
+    #[serde(default)]
+    pub rank: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prev_point: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_points: Vec<NextPoint>,
+}
+
+/// A point after an entry on its day, and how many movements lay between.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextPoint {
+    pub point: String,
+    #[serde(default)]
+    pub movements: usize,
+}
+
+/// What names a point for good: its operation (kept through edits), else
+/// the entry itself (a balance typed before operations).
+fn point_key(e: &Entry) -> &str {
+    e.operation_id.as_deref().unwrap_or(&e.id)
+}
+
+/// How a replayed version lays its cash entries.
+#[derive(Default)]
+struct Layout {
+    /// Used once each: an entry of the same account and day goes there.
+    places: Vec<EntryPlace>,
+    /// A buy or sale moves no cash (the restored version had none).
+    unsettled: bool,
 }
 
 struct Ctx<'a> {
@@ -447,6 +504,78 @@ struct Ctx<'a> {
     now: DateTime<Utc>,
     kinds: Kinds,
     mode: Mode,
+    places: RefCell<Vec<EntryPlace>>,
+    unsettled: bool,
+}
+
+/// The places of the operation's cash entries, in the order of its effects.
+pub(crate) fn entry_places(data: &AppData, op_id: &str) -> Vec<EntryPlace> {
+    let Some(op) = data.operations.iter().find(|o| o.id == op_id) else { return Vec::new() };
+    let kinds = kinds_of(data);
+    op.effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Entry { entry_id } => data.entries.iter().position(|x| &x.id == entry_id),
+            _ => None,
+        })
+        .map(|i| {
+            let e = &data.entries[i];
+            let same_day = |x: &&Entry| x.account_id == e.account_id && x.date == e.date;
+            let earlier: Vec<&Entry> = data.entries[..i].iter().filter(same_day).collect();
+            let points = earlier.iter().filter(|x| is_anchor(x, &kinds)).count();
+            let rank = earlier.iter().rev().take_while(|x| !is_anchor(x, &kinds)).count();
+            let prev_point = earlier.iter().rev().find(|x| is_anchor(x, &kinds)).map(|x| point_key(x).to_string());
+            let mut movements = 0;
+            let mut next_points = Vec::new();
+            for x in data.entries[i + 1..].iter().filter(same_day) {
+                if is_anchor(x, &kinds) {
+                    next_points.push(NextPoint { point: point_key(x).to_string(), movements });
+                } else {
+                    movements += 1;
+                }
+            }
+            EntryPlace { account_id: e.account_id.clone(), date: e.date, points, rank, prev_point, next_points }
+        })
+        .collect()
+}
+
+/// Index where an entry goes back to its place: before the earliest (as the
+/// day stands) of its next points still there, as many movements before it
+/// as there were; else after its previous point if it remains, else after as
+/// many points as before, at its rank. Never across a point: clamped to the
+/// stretch. `None`: the evening (no point after).
+fn index_at_place(data: &AppData, kinds: &Kinds, place: &EntryPlace) -> Option<usize> {
+    let day: Vec<usize> = data
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.account_id == place.account_id && e.date == place.date)
+        .map(|(i, _)| i)
+        .collect();
+    // Positions in `day` of the day's points.
+    let points: Vec<usize> = (0..day.len()).filter(|k| is_anchor(&data.entries[day[*k]], kinds)).collect();
+    let key_at = |k: usize| point_key(&data.entries[day[k]]);
+    let following = points.iter().copied().find_map(|k| {
+        place.next_points.iter().find(|n| n.point == key_at(k)).map(|n| (k, n.movements))
+    });
+    if let Some((next, movements)) = following {
+        let start = points.iter().copied().take_while(|k| *k < next).last().map_or(0, |k| k + 1);
+        return day.get(next - movements.min(next - start)).copied();
+    }
+    let find = |key: &Option<String>| {
+        let key = key.as_deref()?;
+        points.iter().copied().find(|k| key_at(*k) == key)
+    };
+    let next_after = |start: usize| points.iter().copied().find(|k| *k >= start).unwrap_or(day.len());
+    let (start, end) = if let Some(prev) = find(&place.prev_point) {
+        (prev + 1, next_after(prev + 1))
+    } else {
+        // After the `points`-th point of the day (the last one if fewer remain).
+        let n = place.points.min(points.len());
+        let start = if n == 0 { 0 } else { points[n - 1] + 1 };
+        (start, next_after(start))
+    };
+    day.get(start + place.rank.min(end - start)).copied()
 }
 
 /// Espèces juste avant la position (date, rang) : la saisie précédente du
@@ -466,8 +595,9 @@ fn first_anchor_on(data: &AppData, kinds: &Kinds, account_id: &str, date: NaiveD
 }
 
 /// Ajoute une saisie au soir du jour `date` (après celles du jour) et décale
-/// les saisies calculées qui suivent. Import : un mouvement du jour d'une
-/// ancre passe juste avant elle, et des espèces négatives ne sont pas refusées.
+/// les saisies calculées qui suivent. Place gardée (`ctx.places`) : entre
+/// les mêmes ancres du jour. Import : un mouvement du jour d'une ancre passe juste avant
+/// elle. Import seul : des espèces négatives ne sont pas refusées.
 fn insert_entry(
     data: &mut AppData,
     ctx: &Ctx,
@@ -477,9 +607,14 @@ fn insert_entry(
     deductible: bool,
     cash: Cash,
 ) -> Result<Effect, StorageError> {
-    let import = ctx.mode == Mode::Import;
-    let at = match cash {
-        Cash::Delta(_) if import => first_anchor_on(data, &ctx.kinds, account_id, date),
+    let kept = {
+        let mut places = ctx.places.borrow_mut();
+        let k = places.iter().position(|p| p.account_id == account_id && p.date == date);
+        k.map(|k| places.remove(k))
+    };
+    let at = match (kept, &cash) {
+        (Some(place), _) => index_at_place(data, &ctx.kinds, &place),
+        (None, Cash::Delta(_)) if ctx.mode.imports() => first_anchor_on(data, &ctx.kinds, account_id, date),
         _ => None,
     };
     let before = cash_before(data, account(data, account_id)?, date, at.unwrap_or(usize::MAX));
@@ -487,10 +622,13 @@ fn insert_entry(
         Cash::Delta(d) => (round2(before + d), d < 0.0),
         Cash::Balance(b) => (round2(b), b < before),
     };
-    // Just before an anchor: the anchor comes next, nothing shifts.
-    let later = if at.is_some() { Vec::new() } else { entries_after(data, account_id, date, usize::MAX) };
+    // From the entry now at `at` (it comes next), else after the day.
+    let later = match at {
+        Some(k) => std::iter::once(k).chain(entries_after(data, account_id, date, k)).collect(),
+        None => entries_after(data, account_id, date, usize::MAX),
+    };
     let negative = shift_computed(data, &ctx.kinds, &later, balance - before);
-    if !import {
+    if ctx.mode != Mode::Import {
         if let Some(day) = negative {
             return Err(conflict(format!("Espèces négatives le {} : vérifie les montants", fr(day))));
         }
@@ -535,7 +673,7 @@ fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str, mode: Mode) -
             .map_or(initial, |(_, e)| e.balance);
         let later = entries_after(data, &account_id, date, i);
         let negative = shift_computed(data, kinds, &later, before - balance);
-        if let (Mode::Normal, Some(day)) = (mode, negative) {
+        if let (false, Some(day)) = (mode == Mode::Import, negative) {
             return Err(conflict(format!("Annulation impossible : espèces négatives le {}", fr(day))));
         }
     }
@@ -921,10 +1059,11 @@ fn check_movement(data: &AppData, ctx: &Ctx, account_id: &str, date: NaiveDate) 
     }
 }
 
-/// The account's last balance point when `date` precedes it; never in import
-/// mode (the movement then shifts the computed entries up to the next point).
+/// The account's last balance point when `date` precedes it; never with an
+/// import's dating (the movement then shifts the computed entries up to the
+/// next point).
 fn anchored_before(data: &AppData, ctx: &Ctx, account_id: &str, date: NaiveDate) -> Option<NaiveDate> {
-    if ctx.mode == Mode::Import {
+    if ctx.mode.imports() {
         return None;
     }
     last_anchor(data, &ctx.kinds, account_id).filter(|last| date < *last)
@@ -1083,7 +1222,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             effects.push(change_shares(data, &target, *date, n)?);
             let basis = n * p + fees;
             effects.push(set_avg(data, &target, blended(s0, a0, n, basis, p), basis, s0)?);
-            if *paid && anchored.is_none() {
+            if *paid && anchored.is_none() && !ctx.unsettled {
                 if dep > 0.0 {
                     effects.push(insert_entry(data, ctx, account_id, *date, dep, *deductible, Cash::Delta(dep))?);
                     effects.extend(add_deposits(data, account_id, dep));
@@ -1110,7 +1249,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             effects.push(set_avg(data, position_id, a0, 0.0, s0)?);
             let anchored = anchored_before(data, ctx, account_id, *date).is_some();
             let proceeds = round2(n * p - fees);
-            if !anchored && proceeds > 0.0 {
+            if !anchored && !ctx.unsettled && proceeds > 0.0 {
                 effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(proceeds))?);
             }
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
@@ -1352,7 +1491,7 @@ pub(super) fn apply_op(
     now: DateTime<Utc>,
     reuse_line: Option<&str>,
 ) -> Result<Operation, StorageError> {
-    apply_op_mode(uow, profile, id, op, today, now, reuse_line, Mode::Normal)
+    apply_op_mode(uow, profile, id, op, today, now, reuse_line, Mode::Normal, Layout::default())
 }
 
 /// `apply_op` in the given mode.
@@ -1366,6 +1505,7 @@ fn apply_op_mode(
     now: DateTime<Utc>,
     reuse_line: Option<&str>,
     mode: Mode,
+    layout: Layout,
 ) -> Result<Operation, StorageError> {
     if matches!(op, Op::PropertyValuation { .. }) {
         return apply_valuation(uow, profile, id, op, today, now);
@@ -1373,7 +1513,8 @@ fn apply_op_mode(
     let data = uow.data_mut(profile)?;
     let mut kinds = kinds_of(data);
     kinds.insert(id.clone(), op.kind());
-    let ctx = Ctx { op_id: &id, today, now, kinds, mode };
+    let places = RefCell::new(layout.places);
+    let ctx = Ctx { op_id: &id, today, now, kinds, mode, places, unsettled: layout.unsettled };
     let applied = apply_in(data, op, &ctx, reuse_line)?;
     let record = Operation {
         id: id.clone(),
@@ -1403,7 +1544,7 @@ pub(crate) fn apply_in_write_mode(
     today: NaiveDate,
     mode: Mode,
 ) -> Result<Operation, StorageError> {
-    apply_op_mode(uow, profile, Uuid::new_v4().to_string(), op, today, Utc::now(), None, mode)
+    apply_op_mode(uow, profile, Uuid::new_v4().to_string(), op, today, Utc::now(), None, mode, Layout::default())
 }
 
 /// L'échéance confirmée par l'opération `id` redevient due : l'opération
@@ -1541,7 +1682,8 @@ pub(crate) fn apply_batch_with(
         }
         replaced.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, id) in replaced {
-            undo(uow, profile, id, true, Mode::Normal)?;
+            let mode = super::imports::mode_of(uow.data(profile)?, id);
+            undo(uow, profile, id, true, mode)?;
             release_occurrence(uow, profile, id)?;
         }
         let mut created = first(uow)?;
@@ -1579,13 +1721,16 @@ pub fn update_operation(
     validate_profile_id(profile)?;
     write_with(store, |uow| {
         check_expected_cash(uow.data(profile)?, std::slice::from_ref(&replay.op), replay.expected_cash)?;
-        update_in_write(uow, profile, id, &replay.op, today, Mode::Normal)
+        // An imported operation keeps the import's mode (dated before a point).
+        let mode = super::imports::mode_of(uow.data(profile)?, id);
+        update_in_write(uow, profile, id, &replay.op, today, mode)
     })
 }
 
 /// `update_operation` inside the current write, in the given mode (both for
 /// undoing the old version and applying the new one): same id, same place in
-/// the journal, PRU replayed.
+/// the journal, PRU replayed. With an import's placement, an entry that keeps
+/// its day keeps its place among the day's entries (the same side of a point).
 pub(crate) fn update_in_write(
     uow: &mut Uow<'_>,
     profile: &str,
@@ -1594,15 +1739,36 @@ pub(crate) fn update_in_write(
     today: NaiveDate,
     mode: Mode,
 ) -> Result<Operation, StorageError> {
+    update_in_write_at(uow, profile, id, op, today, mode, None)
+}
+
+/// `update_in_write`; `places`: the version put back (undoing an import's
+/// fix) had exactly these cash entries. They go back to their places,
+/// whatever the fix did to the date; with none, a buy or sale moves no cash
+/// (typed before a point, it had none).
+pub(crate) fn update_in_write_at(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: &str,
+    op: &Op,
+    today: NaiveDate,
+    mode: Mode,
+    places: Option<Vec<EntryPlace>>,
+) -> Result<Operation, StorageError> {
     let now = Utc::now();
     let prev = avg_costs(uow.data(profile)?);
+    let layout = match places {
+        Some(places) => Layout { unsettled: places.is_empty(), places },
+        None if mode.imports() => Layout { places: entry_places(uow.data(profile)?, id), unsettled: false },
+        None => Layout::default(),
+    };
     let Undone { record: old, places, handovers } = undo(uow, profile, id, false, mode)?;
     let created = old.effects.iter().find_map(|e| match e {
         Effect::PositionCreated { position_id } => Some(position_id.as_str()),
         _ => None,
     });
     let reuse = created.filter(|_| matches!(op, Op::Buy { new_line: Some(_), .. }));
-    let new = apply_op_mode(uow, profile, id.to_string(), op, today, now, reuse, mode)?;
+    let new = apply_op_mode(uow, profile, id.to_string(), op, today, now, reuse, mode, layout)?;
     for p in holders(&new, profile) {
         let journal = &mut uow.data_mut(&p)?.operations;
         let Some(i) = journal.iter().rposition(|o| o.id == id) else { continue };
@@ -1629,7 +1795,10 @@ pub(crate) fn update_in_write(
 /// Supprime l'opération `id` (et ce qu'elle a fait), dans chaque profil.
 pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
-    write_with(store, |uow| delete_in_write(uow, profile, id, Mode::Normal))
+    write_with(store, |uow| {
+        let mode = super::imports::mode_of(uow.data(profile)?, id);
+        delete_in_write(uow, profile, id, mode)
+    })
 }
 
 /// `delete_operation` inside the current write. `Mode::Import` (undoing an

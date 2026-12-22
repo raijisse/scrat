@@ -4,11 +4,17 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::model::AppData;
-use super::operations::{NewLine, Op};
+use super::model::{validate_profile_id, AppData, StorageError};
+use super::operations::{
+    apply_in_write_mode, delete_in_write, entry_places, update_in_write, update_in_write_at, EntryPlace, Mode, NewLine, Op,
+};
+use super::store::{preview_with, write_with, Store, Uow};
+use crate::plans::{OccurrenceStatus, PlanKind, PlanOccurrence};
+use crate::price_history::PriceHistory;
 
 /// What one import wrote into a profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +41,11 @@ pub struct ImportRecord {
 pub struct Corrected {
     pub operation_id: String,
     pub before: Op,
+    /// Its cash entries before the fix, by place on their day (none: a buy
+    /// or sale that moved no cash). Undoing puts back exactly these; absent
+    /// (older records), the placement rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places: Option<Vec<EntryPlace>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -402,10 +413,15 @@ fn cash_effect(l: &ImportOp, total: f64) -> f64 {
     }
 }
 
+/// Last balance typed by hand (before operations existed) on the account:
+/// statement lines up to that day are not imported.
+fn tracking_cutoff(data: &AppData, account: &str) -> Option<NaiveDate> {
+    data.entries.iter().filter(|e| e.account_id == account && e.operation_id.is_none()).map(|e| e.date).max()
+}
+
 /// Compare a statement with what is entered: line by line, what is right,
 /// what to correct, what to add; plus the blocking checks. Pure.
 /// `isins`: position id → ISIN, resolved by the caller (network).
-#[allow(dead_code)] // wired by the import commands (Task 5)
 pub(crate) fn plan_import(
     data: &AppData,
     req: &ImportRequest,
@@ -428,13 +444,7 @@ pub(crate) fn plan_import(
         err!(None, "Période inversée : début après fin.".into());
     }
 
-    // Entries typed by hand before operations existed: cut-off date D.
-    let cutoff = data
-        .entries
-        .iter()
-        .filter(|e| e.account_id == req.account && e.operation_id.is_none())
-        .map(|e| e.date)
-        .max();
+    let cutoff = tracking_cutoff(data, &req.account);
 
     // 1. Per-line validation and resolution.
     let mut lines: Vec<Line> = Vec::new();
@@ -797,6 +807,657 @@ fn compare(l: &Line, e: &Existing) -> Verdict {
     } else {
         Verdict { index: l.i, status: Status::Fix, operation_id: Some(e.id.clone()), changes, op: Some(fixed) }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Check, save, undo
+// ---------------------------------------------------------------------------
+
+/// What checking (or saving) a statement gives back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckReport {
+    pub verdicts: Vec<Verdict>,
+    pub errors: Vec<Issue>,
+    pub warnings: Vec<Issue>,
+    pub unmatched: Vec<String>,
+    /// Scheduled occurrences the import confirms.
+    pub dca: Vec<ConfirmedOccurrence>,
+    pub summary: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SaveReport {
+    /// The import written, or the one already there (`already`); None when
+    /// there was nothing to write.
+    pub import_id: Option<String>,
+    /// The same statement was already imported (and not undone): nothing written.
+    pub already: bool,
+    pub report: CheckReport,
+}
+
+impl ImportRecord {
+    /// Nothing added, corrected or confirmed.
+    fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.corrected.is_empty() && self.confirmed.is_empty()
+    }
+}
+
+impl CheckReport {
+    /// What a saved import says of itself (`save_import` replayed).
+    fn of_record(r: &ImportRecord) -> Self {
+        CheckReport {
+            verdicts: vec![],
+            errors: vec![],
+            warnings: vec![],
+            unmatched: vec![],
+            dca: r.confirmed.clone(),
+            summary: r.summary.clone(),
+            key: r.key.clone(),
+        }
+    }
+}
+
+/// What would happen, without writing anything: verdicts, reconciliation
+/// with the end of the period, summary and key.
+pub fn check_import(
+    store: &dyn Store,
+    profile: &str,
+    req: &ImportRequest,
+    isins: &HashMap<String, String>,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<CheckReport, StorageError> {
+    validate_profile_id(profile)?;
+    preview_with(store, |uow| run(uow, profile, req, isins, prices, today).map(|(report, _)| report))
+}
+
+/// The same checks, then everything in one write; refused while an error
+/// remains. Writes nothing when the same statement was saved (not undone),
+/// or when everything is already right (no record either).
+pub fn save_import(
+    store: &dyn Store,
+    profile: &str,
+    req: &ImportRequest,
+    isins: &HashMap<String, String>,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<SaveReport, StorageError> {
+    validate_profile_id(profile)?;
+    let key = import_key(req);
+    write_with(store, |uow| {
+        let done = uow.data(profile)?.imports.iter().find(|r| r.undone_at.is_none() && r.key == key);
+        if let Some(r) = done {
+            return Ok(SaveReport { import_id: Some(r.id.clone()), already: true, report: CheckReport::of_record(r) });
+        }
+        let (report, record) = run(uow, profile, req, isins, prices, today)?;
+        if let Some(e) = report.errors.first() {
+            return Err(StorageError::Invalid(e.message.clone()));
+        }
+        // Nothing applied: the write holds no change, nothing is written.
+        if record.is_empty() {
+            return Ok(SaveReport { import_id: None, already: false, report });
+        }
+        let import_id = record.id.clone();
+        uow.data_mut(profile)?.imports.push(record);
+        Ok(SaveReport { import_id: Some(import_id), already: false, report })
+    })
+}
+
+/// Takes an import back in one write: its additions deleted (last first,
+/// which releases the occurrences they confirmed), each corrected operation
+/// put back as it was. What was deleted by hand since is skipped. Refused,
+/// writing nothing, while a later import (not undone) touched the same
+/// operations, or on an engine refusal (a later sale of the imported
+/// shares). Undoing an undone import changes nothing.
+pub fn undo_import(store: &dyn Store, profile: &str, import_id: &str) -> Result<ImportRecord, StorageError> {
+    validate_profile_id(profile)?;
+    let today = chrono::Local::now().date_naive();
+    write_with(store, |uow| {
+        let record = uow
+            .data(profile)?
+            .imports
+            .iter()
+            .find(|r| r.id == import_id)
+            .cloned()
+            .ok_or_else(|| StorageError::NotFound(format!("Import introuvable : \u{ab} {import_id} \u{bb}")))?;
+        if record.undone_at.is_some() {
+            return Ok(record);
+        }
+        if let Some(later) = later_import_on_the_same_ops(uow.data(profile)?, &record) {
+            return Err(StorageError::Conflict(later));
+        }
+        for id in record.added.iter().rev() {
+            if uow.data(profile)?.operations.iter().any(|o| &o.id == id) {
+                delete_in_write(uow, profile, id, Mode::Import).map_err(undo_refused)?;
+            }
+        }
+        for c in record.corrected.iter().rev() {
+            if uow.data(profile)?.operations.iter().any(|o| o.id == c.operation_id) {
+                let places = c.places.clone();
+                update_in_write_at(uow, profile, &c.operation_id, &c.before, today, Mode::Import, places)
+                    .map_err(undo_refused)?;
+            }
+        }
+        let data = uow.data_mut(profile)?;
+        let undone = data.imports.iter_mut().find(|r| r.id == import_id).expect("found above");
+        undone.undone_at = Some(Utc::now());
+        Ok(undone.clone())
+    })
+}
+
+/// The operations an import added or corrected.
+fn touched(r: &ImportRecord) -> impl Iterator<Item = &str> {
+    r.added.iter().map(String::as_str).chain(r.corrected.iter().map(|c| c.operation_id.as_str()))
+}
+
+/// Undoing is last in, first out on the same operations: the most recent
+/// later import (not undone) that added or corrected one of `record`'s
+/// operations, said as the one to undo first.
+fn later_import_on_the_same_ops(data: &AppData, record: &ImportRecord) -> Option<String> {
+    let at = data.imports.iter().position(|r| r.id == record.id)?;
+    let mine: Vec<&str> = touched(record).collect();
+    let later = data.imports[at + 1..]
+        .iter()
+        .rev()
+        .find(|r| r.undone_at.is_none() && touched(r).any(|id| mine.contains(&id)))?;
+    let day = later.created_at.with_timezone(&chrono::Local).format("%d/%m/%Y");
+    let source = later.source.trim();
+    Some(if source.is_empty() {
+        format!("Annuler d'abord l'import du {day}.")
+    } else {
+        format!("Annuler d'abord l'import du {day} ({source}).")
+    })
+}
+
+/// The profile's imports, most recent first, undone ones included.
+pub fn list_imports(store: &dyn Store, profile: &str) -> Result<Vec<ImportRecord>, StorageError> {
+    validate_profile_id(profile)?;
+    let mut imports = store.load_data(profile)?.imports;
+    imports.reverse();
+    Ok(imports)
+}
+
+/// `Mode::ImportedEdit` for an operation an import (not undone) added or
+/// corrected: editing or deleting it by hand keeps the import's dating and
+/// placement (before a point, the settlement of a buy or sale moves cash),
+/// cash going negative is still refused.
+pub(crate) fn mode_of(data: &AppData, operation_id: &str) -> Mode {
+    let imported = data.imports.iter().filter(|r| r.undone_at.is_none()).any(|r| {
+        r.added.iter().any(|id| id == operation_id) || r.corrected.iter().any(|c| c.operation_id == operation_id)
+    });
+    if imported {
+        Mode::ImportedEdit
+    } else {
+        Mode::Normal
+    }
+}
+
+/// The message of an engine refusal (a rule the data breaks); any other
+/// error (I/O, database) is not a refusal and propagates.
+fn refusal(e: StorageError) -> Result<String, StorageError> {
+    match e {
+        StorageError::Invalid(m) | StorageError::Conflict(m) | StorageError::NotFound(m) => Ok(m),
+        other => Err(other),
+    }
+}
+
+/// An engine refusal while undoing, said as such.
+fn undo_refused(e: StorageError) -> StorageError {
+    let said = |m: String| if m.starts_with("Annulation impossible") { m } else { format!("Annulation impossible : {m}") };
+    match e {
+        StorageError::Invalid(m) => StorageError::Invalid(said(m)),
+        StorageError::Conflict(m) => StorageError::Conflict(said(m)),
+        StorageError::NotFound(m) => StorageError::NotFound(said(m)),
+        other => other,
+    }
+}
+
+fn op_date(op: &Op) -> NaiveDate {
+    match op {
+        Op::Deposit { date, .. }
+        | Op::Withdrawal { date, .. }
+        | Op::Interest { date, .. }
+        | Op::Dividend { date, .. }
+        | Op::Correction { date, .. }
+        | Op::Releve { date, .. }
+        | Op::Buy { date, .. }
+        | Op::Sell { date, .. }
+        | Op::Fee { date, .. } => *date,
+        Op::PositionFix { .. } | Op::PropertyValuation { .. } => NaiveDate::MIN,
+    }
+}
+
+/// A buy occurrence still to confirm: (plan, date, line).
+type DueBuy = (String, NaiveDate, String);
+
+/// A statement run inside a write: plan, then fixes and additions (each by
+/// date, the same day a buy before a sale, so shares never go below zero),
+/// DCA occurrences confirmed by the added buys, and reconciliation of the
+/// result with the end of the period. `check_import` discards the write,
+/// `save_import` commits it.
+fn run(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    req: &ImportRequest,
+    isins: &HashMap<String, String>,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<(CheckReport, ImportRecord), StorageError> {
+    let data = uow.data(profile)?;
+    let Planned { verdicts, mut errors, warnings: plan_warnings, unmatched, key } = plan_import(data, req, isins, today);
+    // The corrected operations as they are now.
+    let before_of: HashMap<String, Op> = verdicts
+        .iter()
+        .filter(|v| v.status == Status::Fix)
+        .filter_map(|v| v.operation_id.as_ref())
+        .filter_map(|id| {
+            let o = data.operations.iter().find(|o| &o.id == id)?;
+            Some((id.clone(), serde_json::from_value::<Op>(o.request.clone()).ok()?))
+        })
+        .collect();
+    let due: Vec<DueBuy> = crate::plans::due_occurrences(data, prices, today)
+        .into_iter()
+        .filter(|o| o.account_id == req.account && o.kind == PlanKind::Buy && o.covered_by.is_none())
+        .filter_map(|o| {
+            let line = data.plans.iter().find(|p| p.id == o.plan_id)?.position_id.clone()?;
+            Some((o.plan_id, o.date, line))
+        })
+        .collect();
+    let mut taken = vec![false; due.len()];
+    let mut record = ImportRecord {
+        id: Uuid::new_v4().to_string(),
+        account_id: req.account.clone(),
+        source: req.source.clone(),
+        period_from: req.period_from,
+        period_to: req.period_to,
+        key: key.clone(),
+        created_at: Utc::now(),
+        added: vec![],
+        corrected: vec![],
+        confirmed: vec![],
+        summary: String::new(),
+        undone_at: None,
+    };
+    // Position id → ISIN, with the lines the import creates.
+    let mut isins_after = isins.clone();
+    let mut recon = Reconciled::default();
+
+    if errors.is_empty() {
+        let mut order: Vec<&Verdict> =
+            verdicts.iter().filter(|v| matches!(v.status, Status::Fix | Status::Add) && v.op.is_some()).collect();
+        order.sort_by_key(|v| {
+            let op = v.op.as_ref().expect("filtered");
+            (v.status == Status::Add, op_date(op), matches!(op, Op::Sell { .. }))
+        });
+        for v in order {
+            let op = v.op.as_ref().expect("filtered");
+            let applied = match (&v.status, &v.operation_id) {
+                (Status::Fix, Some(id)) => match before_of.get(id) {
+                    Some(before) => {
+                        let places = Some(entry_places(uow.data(profile)?, id));
+                        update_in_write(uow, profile, id, op, today, Mode::Import).inspect(|_| {
+                            record.corrected.push(Corrected { operation_id: id.clone(), before: before.clone(), places });
+                        })
+                    }
+                    // Undo could not put it back: nothing is fixed blind.
+                    None => Err(StorageError::Invalid(format!(
+                        "Op\u{e9}ration \u{e0} corriger illisible : \u{ab} {id} \u{bb}"
+                    ))),
+                },
+                _ => apply_in_write_mode(uow, profile, op, today, Mode::Import),
+            };
+            let operation = match applied {
+                Ok(o) => o,
+                Err(e) => {
+                    errors.push(Issue { index: Some(v.index), message: refusal(e)? });
+                    break;
+                }
+            };
+            if v.status != Status::Add {
+                continue;
+            }
+            record.added.push(operation.id.clone());
+            let Op::Buy { position_id, new_line, date, .. } = op else { continue };
+            if new_line.is_some() {
+                let created = operation.effects.iter().find_map(|e| match e {
+                    super::model::Effect::PositionCreated { position_id } => Some(position_id.clone()),
+                    _ => None,
+                });
+                if let (Some(pid), Some(isin)) = (created, nz(&req.operations[v.index].isin)) {
+                    isins_after.insert(pid, isin.to_string());
+                }
+            }
+            // The nearest due occurrence of the same line, same month, 10 days at most.
+            let Some(line) = position_id else { continue };
+            let found = due
+                .iter()
+                .enumerate()
+                .filter(|(k, (_, day, l))| {
+                    !taken[*k]
+                        && l == line
+                        && (day.year(), day.month()) == (date.year(), date.month())
+                        && (*day - *date).num_days().abs() <= 10
+                })
+                .min_by_key(|(_, (_, day, _))| ((*day - *date).num_days().abs(), *day));
+            if let Some((k, (plan_id, day, _))) = found {
+                taken[k] = true;
+                uow.data_mut(profile)?.plan_occurrences.push(PlanOccurrence {
+                    plan_id: plan_id.clone(),
+                    date: *day,
+                    status: OccurrenceStatus::Confirmed,
+                    operation_id: Some(operation.id.clone()),
+                });
+                record.confirmed.push(ConfirmedOccurrence { plan_id: plan_id.clone(), date: *day });
+            }
+        }
+        if errors.is_empty() {
+            recon = reconcile(uow.data(profile)?, req, &isins_after);
+            errors.append(&mut recon.errors);
+        }
+    }
+
+    let mut tail = recon.lines;
+    if !plan_warnings.is_empty() {
+        tail.push("\u{c0} v\u{e9}rifier".into());
+        tail.extend(plan_warnings.iter().map(|w| format!("  {}", w.message)));
+    }
+    if errors.is_empty() && record.is_empty() {
+        tail.push("Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.".into());
+    }
+    let summary = summary(uow.data(profile)?, req, &verdicts, &before_of, &record.confirmed, &tail);
+    record.summary = summary.clone();
+    let mut warnings = plan_warnings;
+    warnings.extend(recon.warnings);
+    let report = CheckReport { verdicts, errors, warnings, unmatched, dca: record.confirmed.clone(), summary, key };
+    Ok((report, record))
+}
+
+/// Reconciliation: summary lines, and the gaps as issues.
+#[derive(Default)]
+struct Reconciled {
+    lines: Vec<String>,
+    errors: Vec<Issue>,
+    warnings: Vec<Issue>,
+}
+
+impl Reconciled {
+    fn warn(&mut self, message: String) {
+        self.lines.push(message.clone());
+        self.warnings.push(Issue { index: None, message });
+    }
+
+    /// A gap blocks without a point in the period; with one, it is a
+    /// warning naming the point (Scrat keeps the point's balance).
+    fn gap(&mut self, message: String, point: Option<NaiveDate>) {
+        match point {
+            None => {
+                self.lines.push(message.clone());
+                self.errors.push(Issue { index: None, message });
+            }
+            Some(day) => self.warn(format!("{message} ; point du {}", fmt_day(day))),
+        }
+    }
+}
+
+/// The state after the import against the statement's end of period: cash
+/// on the evening of `period_to` (or, with `opening_cash`, the period's
+/// change: an older gap does not block a right statement), and the shares
+/// of each line of `closing_lines`.
+fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String>) -> Reconciled {
+    use super::operations::{cash_at, shares_base, statement_days};
+    let mut r = Reconciled::default();
+    let Some(account) = data.accounts.iter().find(|a| a.id == req.account) else { return r };
+    let (from, to) = (req.period_from, req.period_to);
+    let point = statement_days(data, &account.id).into_iter().filter(|d| (from..=to).contains(d)).max();
+    let end = cash_at(data, account, to);
+    let eve = from.pred_opt().unwrap_or(from);
+    let start = cash_at(data, account, eve);
+    let earlier_gap = req.opening_cash.filter(|open| (start - open).abs() > EPS_AMOUNT);
+    if let Some(open) = earlier_gap {
+        r.warn(format!(
+            "Esp\u{e8}ces au {} : {} au relev\u{e9}, {} dans Scrat : \u{e9}cart ant\u{e9}rieur au relev\u{e9}",
+            fmt_day(eve), fmt_eur(open), fmt_eur(start)
+        ));
+    }
+    match (req.closing_cash, req.opening_cash) {
+        (Some(close), Some(open)) => {
+            let span = format!("Mouvements d'esp\u{e8}ces du {} au {}", fmt_day(from), fmt_day(to));
+            let (theirs, ours) = (close - open, end - start);
+            if (theirs - ours).abs() > EPS_AMOUNT {
+                r.gap(format!("{span} : {} au relev\u{e9}, {} dans Scrat", fmt_signed(theirs), fmt_signed(ours)), point);
+            } else if earlier_gap.is_some() {
+                r.lines.push(format!("{span} : {} = relev\u{e9} \u{2713}", fmt_signed(theirs)));
+            } else {
+                r.lines.push(format!("Esp\u{e8}ces au {} : {} = relev\u{e9} \u{2713}", fmt_day(to), fmt_eur(close)));
+            }
+        }
+        (Some(close), None) => {
+            if (end - close).abs() > EPS_AMOUNT {
+                let gap = format!("Esp\u{e8}ces au {} : {} au relev\u{e9}, {} dans Scrat", fmt_day(to), fmt_eur(close), fmt_eur(end));
+                r.gap(gap, point);
+            } else {
+                r.lines.push(format!("Esp\u{e8}ces au {} : {} = relev\u{e9} \u{2713}", fmt_day(to), fmt_eur(close)));
+            }
+        }
+        (None, _) => {}
+    }
+    let mut same = 0;
+    for c in &req.closing_lines {
+        let in_account = |p: &&super::model::Position| p.account_id == account.id;
+        let line = nz(&c.position_id)
+            .and_then(|id| data.positions.iter().filter(in_account).find(|p| p.id == id))
+            .or_else(|| {
+                let isin = nz(&c.isin)?;
+                data.positions.iter().filter(in_account).find(|p| isins.get(&p.id).map(String::as_str) == Some(isin))
+            });
+        let ours = line.map_or(0.0, |p| shares_base(p, to));
+        if (ours - c.shares).abs() <= EPS_SHARES {
+            same += 1;
+            continue;
+        }
+        let name = line.map(|p| p.label.clone()).or_else(|| nz(&c.isin).or(nz(&c.position_id)).map(str::to_string));
+        let recount = line.and_then(|p| recount_in(data, &account.id, &p.id, from, to));
+        r.gap(
+            format!(
+                "{} au {} : {} parts au relev\u{e9}, {} dans Scrat",
+                name.unwrap_or_default(), fmt_day(to), fmt_shares(c.shares), fmt_shares(ours)
+            ),
+            recount,
+        );
+    }
+    if same > 0 {
+        let n = if same == 1 { "1 ligne".to_string() } else { format!("{same} lignes") };
+        r.lines.push(format!("Parts au {} : {n} = relev\u{e9} \u{2713}", fmt_day(to)));
+    }
+    if req.closing_cash.is_none() && req.closing_lines.is_empty() {
+        r.warn("Pas de situation de fin : rien \u{e0} rapprocher".into());
+    }
+    r
+}
+
+/// The last recount of a line in [from, to] (a statement listing it, a line
+/// correction): for shares, what a balance point is for cash.
+fn recount_in(data: &AppData, account: &str, position_id: &str, from: NaiveDate, to: NaiveDate) -> Option<NaiveDate> {
+    data.operations
+        .iter()
+        .filter(|o| o.account_id.as_deref() == Some(account) && (from..=to).contains(&o.date))
+        .filter(|o| match serde_json::from_value::<Op>(o.request.clone()) {
+            Ok(Op::Releve { positions, .. }) => positions.iter().any(|l| l.position_id == position_id),
+            Ok(Op::PositionFix { position_id: p, .. }) => p == position_id,
+            _ => false,
+        })
+        .map(|o| o.date)
+        .max()
+}
+
+/// `+12,40 €`, `−1,99 €`.
+fn fmt_signed(x: f64) -> String {
+    if (x * 100.0).round() > 0.0 {
+        format!("+{}", fmt_eur(x))
+    } else {
+        fmt_eur(x)
+    }
+}
+
+/// `20`, `2,5`, `0,123456`.
+fn fmt_shares(x: f64) -> String {
+    let s = format!("{x:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
+}
+
+const MONTHS: [&str; 12] = [
+    "janvier", "f\u{e9}vrier", "mars", "avril", "mai", "juin", "juillet", "ao\u{fb}t", "septembre", "octobre",
+    "novembre", "d\u{e9}cembre",
+];
+
+fn month_name(d: NaiveDate) -> &'static str {
+    MONTHS[d.month0() as usize]
+}
+
+/// `novembre 2026` for a whole month, else `du 01/10/2026 au 30/11/2026`.
+fn period_text(from: NaiveDate, to: NaiveDate) -> String {
+    let month_end = from.with_day(1).and_then(|d| d.checked_add_months(chrono::Months::new(1))).and_then(|d| d.pred_opt());
+    if from.day() == 1 && month_end == Some(to) {
+        format!("{} {}", month_name(from), from.year())
+    } else {
+        format!("du {} au {}", from.format("%d/%m/%Y"), to.format("%d/%m/%Y"))
+    }
+}
+
+/// Label of a line: the held one, or the one an operation creates.
+fn line_label(data: &AppData, position_id: Option<&str>, new_line: Option<&NewLine>) -> String {
+    if let Some(n) = new_line {
+        return if n.label.trim().is_empty() { n.ticker.clone() } else { n.label.clone() };
+    }
+    position_id.and_then(|id| data.positions.iter().find(|p| p.id == id)).map(|p| p.label.clone()).unwrap_or_default()
+}
+
+/// A statement line as the summary shows it: what (`Achat 5 × Amundi…`,
+/// `Frais`) and its signed cash amount. `op`: the operation it becomes.
+fn describe_line(data: &AppData, src: &ImportOp, op: Option<&Op>) -> (String, f64) {
+    let label = match op {
+        Some(Op::Buy { position_id, new_line, .. }) => line_label(data, position_id.as_deref(), new_line.as_ref()),
+        Some(Op::Sell { position_id, .. }) => line_label(data, Some(position_id), None),
+        _ => [&src.label, &src.ticker, &src.isin, &src.position_id].into_iter().find_map(nz).unwrap_or("").to_string(),
+    };
+    let what = match src.kind {
+        ImportKind::Deposit => "Versement".to_string(),
+        ImportKind::Withdrawal => "Retrait".to_string(),
+        ImportKind::Fee => "Frais".to_string(),
+        ImportKind::Dividend => format!("Dividende {label}").trim_end().to_string(),
+        ImportKind::Buy => format!("Achat {} \u{d7} {label}", fmt_shares(src.shares.unwrap_or(0.0))),
+        ImportKind::Sell => format!("Vente {} \u{d7} {label}", fmt_shares(src.shares.unwrap_or(0.0))),
+    };
+    let fees = src.fees.map(f64::abs).unwrap_or(0.0);
+    let total = match (src.amount, src.shares, src.price) {
+        (Some(a), _, _) => a.abs(),
+        (None, Some(n), Some(p)) if src.kind == ImportKind::Buy => n * p + fees,
+        (None, Some(n), Some(p)) => n * p - fees,
+        _ => 0.0,
+    };
+    (what, cash_effect(src, total))
+}
+
+/// An entered operation as the summary shows it (`Achat 10 × Amundi…`, `Versement 100,00 €`).
+fn describe_op(data: &AppData, op: &Op) -> String {
+    match op {
+        Op::Buy { shares, position_id, new_line, .. } => {
+            format!("Achat {} \u{d7} {}", fmt_shares(*shares), line_label(data, position_id.as_deref(), new_line.as_ref()))
+        }
+        Op::Sell { shares, position_id, .. } => {
+            format!("Vente {} \u{d7} {}", fmt_shares(*shares), line_label(data, Some(position_id), None))
+        }
+        Op::Deposit { amount, .. } => format!("Versement {}", fmt_eur(*amount)),
+        Op::Withdrawal { amount, .. } => format!("Retrait {}", fmt_eur(*amount)),
+        Op::Fee { amount, .. } => format!("Frais {}", fmt_eur(*amount)),
+        Op::Dividend { amount, .. } => format!("Dividende {}", fmt_eur(*amount)),
+        _ => String::new(),
+    }
+}
+
+/// `  15/11  Frais      −1,99 €`, descriptions and amounts in columns.
+fn dated_rows(rows: &[(NaiveDate, String, f64)]) -> Vec<String> {
+    let w = rows.iter().map(|r| r.1.chars().count()).max().unwrap_or(0);
+    let amounts: Vec<String> = rows.iter().map(|r| fmt_signed(r.2)).collect();
+    let a = amounts.iter().map(|x| x.chars().count()).max().unwrap_or(0);
+    rows.iter()
+        .zip(&amounts)
+        .map(|((day, what, _), amount)| format!("  {}  {what:<w$}  {amount:>a$}", fmt_day(*day)))
+        .collect()
+}
+
+/// The summary the agent shows before the go (spec § Le parcours): account
+/// and period, additions, corrections, what is already right, lines before
+/// tracking, confirmed occurrences, then `tail` (reconciliation, warnings).
+fn summary(
+    data: &AppData,
+    req: &ImportRequest,
+    verdicts: &[Verdict],
+    before_of: &HashMap<String, Op>,
+    confirmed: &[ConfirmedOccurrence],
+    tail: &[String],
+) -> String {
+    let account = data.accounts.iter().find(|a| a.id == req.account).map_or(req.account.as_str(), |a| a.label.as_str());
+    let mut out = vec![format!("{account} \u{b7} {}", period_text(req.period_from, req.period_to))];
+    let rows_of = |status: Status| -> Vec<(NaiveDate, String, f64)> {
+        let mut rows: Vec<(NaiveDate, usize, String, f64)> = verdicts
+            .iter()
+            .filter(|v| v.status == status)
+            .map(|v| {
+                let src = &req.operations[v.index];
+                let (what, amount) = describe_line(data, src, v.op.as_ref());
+                (src.date, v.index, what, amount)
+            })
+            .collect();
+        rows.sort_by_key(|r| (r.0, r.1));
+        rows.into_iter().map(|(day, _, what, amount)| (day, what, amount)).collect()
+    };
+    let adds = rows_of(Status::Add);
+    if !adds.is_empty() {
+        out.push("\u{c0} ajouter".into());
+        out.extend(dated_rows(&adds));
+    }
+    let fixes: Vec<(String, String)> = verdicts
+        .iter()
+        .filter(|v| v.status == Status::Fix)
+        .map(|v| {
+            let entered = v.operation_id.as_ref().and_then(|id| before_of.get(id));
+            (entered.map(|op| describe_op(data, op)).unwrap_or_default(), v.changes.join(", "))
+        })
+        .collect();
+    if !fixes.is_empty() {
+        out.push("\u{c0} corriger".into());
+        let w = fixes.iter().map(|f| f.0.chars().count()).max().unwrap_or(0);
+        out.extend(fixes.iter().map(|(what, changes)| format!("  {what:<w$}   {changes}")));
+    }
+    let right = verdicts.iter().filter(|v| v.status == Status::Correct).count();
+    if right > 0 {
+        let n = if right == 1 { "1 op\u{e9}ration".to_string() } else { format!("{right} op\u{e9}rations") };
+        out.push(format!("D\u{e9}j\u{e0} juste : {n}"));
+    }
+    let before = rows_of(Status::Before);
+    if !before.is_empty() {
+        let until = tracking_cutoff(data, &req.account).map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default();
+        let n = if before.len() == 1 {
+            "1 op\u{e9}ration, non import\u{e9}e".to_string()
+        } else {
+            format!("{} op\u{e9}rations, non import\u{e9}es", before.len())
+        };
+        out.push(format!("Avant le suivi par op\u{e9}rations (jusqu'au {until}) : {n}"));
+        out.extend(dated_rows(&before));
+    }
+    for c in confirmed {
+        let plan = data.plans.iter().find(|p| p.id == c.plan_id);
+        let label = plan
+            .map(|p| line_label(data, p.position_id.as_deref(), None))
+            .filter(|l| !l.is_empty())
+            .or_else(|| plan.map(|p| p.label.clone()))
+            .unwrap_or_else(|| c.plan_id.clone());
+        out.push(format!("\u{c9}ch\u{e9}ance DCA confirm\u{e9}e : {label}, {}", month_name(c.date)));
+    }
+    out.extend(tail.iter().cloned());
+    out.join("\n")
 }
 
 #[cfg(test)]
@@ -1325,4 +1986,1245 @@ mod tests {
         assert_eq!(fmt_eur(1203.45), "1 203,45 \u{20ac}");
         assert_eq!(fmt_eur(-0.001), "0,00 \u{20ac}");
     }
+}
+
+#[cfg(test)]
+mod store_tests {
+    //! Check, save and undo, on each backend.
+    use super::*;
+    use crate::plans::{due_occurrences, FeeModel, OccurrenceStatus, PlanKind, PlanOccurrence, RecurringPlan};
+    use crate::storage::contract::{Harness, JsonHarness};
+    use crate::storage::model::{epoch, Account, Effect, EnvelopeType, Entry, Operation, Position, Profile, SharesAt};
+    use crate::storage::operations::{apply_batch, delete_operation, update_operation, Batch, Replay};
+    use crate::storage::ops;
+
+    const ISIN: &str = "LU1681043599";
+    const LINE: &str = "Amundi MSCI World";
+
+    fn d(m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, day).unwrap()
+    }
+
+    fn today() -> NaiveDate {
+        d(12, 1)
+    }
+
+    /// A balance typed by hand (no operation): a point.
+    fn typed_balance(id: &str, date: NaiveDate, balance: f64) -> Entry {
+        Entry {
+            id: id.into(), account_id: "pea".into(), date, contribution: 0.0, balance, deductible: false,
+            modified_at: epoch(), operation_id: None,
+        }
+    }
+
+    /// Régis: a PEA at 500 € on 31/01 (typed before operations existed), one line of 10 CW8.
+    fn setup(s: &dyn Store) {
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None })
+            .unwrap();
+        let pea = Account {
+            id: "pea".into(), label: "PEA".into(), initial_balance: 0.0, target: 0.0, color: "#7c6fd8".into(),
+            target_history: HashMap::new(), total_deposits: Some(500.0), envelope_type: EnvelopeType::Pea,
+            opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
+            modified_at: epoch(), abroad: false, for_projects: None,
+        };
+        let cw8 = Position {
+            id: "cw8".into(), account_id: "pea".into(), ticker: "CW8.PA".into(), label: LINE.into(),
+            shares: 10.0, avg_cost: 400.0, shares_history: vec![SharesAt { date: d(1, 15), shares: 10.0 }],
+            asset_class: None, modified_at: epoch(),
+        };
+        let data = AppData {
+            accounts: vec![pea],
+            entries: vec![typed_balance("e0", d(1, 31), 500.0)],
+            positions: vec![cw8],
+            ..AppData::empty()
+        };
+        ops::replace_data(s, "regis", data).unwrap();
+    }
+
+    fn regis(s: &dyn Store) -> AppData {
+        s.load_data("regis").unwrap()
+    }
+
+    fn edit(s: &dyn Store, f: impl FnOnce(&mut AppData)) {
+        let mut data = regis(s);
+        f(&mut data);
+        ops::replace_data(s, "regis", data).unwrap();
+    }
+
+    /// A monthly DCA of CW8 from November, on day `day`.
+    fn dca(day: u32) -> RecurringPlan {
+        RecurringPlan {
+            id: "dca".into(), account_id: "pea".into(), kind: PlanKind::Buy, amount: 250.0, day_of_month: day,
+            every_months: 1, start_date: d(11, 1), end_date: None, paused: false, position_id: Some("cw8".into()),
+            fees: FeeModel::default(), label: String::new(), modified_at: epoch(),
+        }
+    }
+
+    /// Operations typed by hand, in one write (normal mode).
+    fn enter(s: &dyn Store, ops: Vec<Op>) -> Vec<Operation> {
+        apply_batch(s, "regis", Batch { ops, replaces: vec![], expected_cash: None }, today()).unwrap()
+    }
+
+    fn deposit(date: NaiveDate, amount: f64) -> Op {
+        Op::Deposit { account_id: "pea".into(), date, amount, deductible: false }
+    }
+
+    fn withdrawal(date: NaiveDate, amount: f64) -> Op {
+        Op::Withdrawal { account_id: "pea".into(), date, amount }
+    }
+
+    fn fee(date: NaiveDate, amount: f64) -> Op {
+        Op::Fee { account_id: "pea".into(), date, amount }
+    }
+
+    fn correction(date: NaiveDate, balance: f64) -> Op {
+        Op::Correction { account_id: "pea".into(), date, balance }
+    }
+
+    fn buy(date: NaiveDate, shares: f64, price: f64, fees: f64) -> Op {
+        Op::Buy {
+            account_id: "pea".into(), date, position_id: Some("cw8".into()), new_line: None, shares, price,
+            deposit: 0.0, paid: true, fees, deductible: false,
+        }
+    }
+
+    fn sell(date: NaiveDate, shares: f64, price: f64, fees: f64) -> Op {
+        Op::Sell { account_id: "pea".into(), date, position_id: "cw8".into(), shares, price, fees }
+    }
+
+    // Statement lines.
+
+    fn line(kind: ImportKind, date: NaiveDate) -> ImportOp {
+        ImportOp {
+            date, kind, isin: None, position_id: None, ticker: None, label: None,
+            shares: None, price: None, fees: None, amount: None,
+        }
+    }
+
+    fn cash(kind: ImportKind, date: NaiveDate, amount: f64) -> ImportOp {
+        ImportOp { amount: Some(amount), ..line(kind, date) }
+    }
+
+    fn dividend(date: NaiveDate, amount: f64) -> ImportOp {
+        ImportOp { isin: Some(ISIN.into()), label: Some(LINE.into()), ..cash(ImportKind::Dividend, date, amount) }
+    }
+
+    fn trade(kind: ImportKind, date: NaiveDate, shares: f64, price: f64, fees: f64) -> ImportOp {
+        ImportOp { isin: Some(ISIN.into()), shares: Some(shares), price: Some(price), fees: Some(fees), ..line(kind, date) }
+    }
+
+    fn request(operations: Vec<ImportOp>) -> ImportRequest {
+        ImportRequest {
+            profile: None, account: "pea".into(), source: "Relevé PEA novembre 2026".into(),
+            period_from: d(11, 1), period_to: d(11, 30), operations,
+            opening_cash: None, closing_cash: None, closing_lines: vec![],
+        }
+    }
+
+    /// The statement's end of period: cash, and the CW8 line.
+    fn closing(mut req: ImportRequest, cash: f64, shares: f64) -> ImportRequest {
+        req.closing_cash = Some(cash);
+        req.closing_lines = vec![ClosingLine { isin: Some(ISIN.into()), position_id: None, shares }];
+        req
+    }
+
+    fn isins() -> HashMap<String, String> {
+        [("cw8".to_string(), ISIN.to_string())].into()
+    }
+
+    fn check(s: &dyn Store, req: &ImportRequest) -> CheckReport {
+        check_import(s, "regis", req, &isins(), &PriceHistory::default(), today()).unwrap()
+    }
+
+    fn save(s: &dyn Store, req: &ImportRequest) -> Result<SaveReport, StorageError> {
+        save_import(s, "regis", req, &isins(), &PriceHistory::default(), today())
+    }
+
+    /// Id of the import a save wrote.
+    fn id(saved: &SaveReport) -> &str {
+        saved.import_id.as_deref().expect("an import written")
+    }
+
+    fn statuses(r: &CheckReport) -> Vec<Status> {
+        r.verdicts.iter().map(|v| v.status).collect()
+    }
+
+    fn issue(message: &str) -> Issue {
+        Issue { index: None, message: message.into() }
+    }
+
+    /// PEA balances from `from` on: (dd/mm, balance), in balance order.
+    fn balances(data: &AppData, from: NaiveDate) -> Vec<(String, f64)> {
+        let mut found: Vec<(usize, &Entry)> =
+            data.entries.iter().enumerate().filter(|(_, e)| e.account_id == "pea" && e.date >= from).collect();
+        found.sort_by_key(|(i, e)| (e.date, *i));
+        found.iter().map(|(_, e)| (e.date.format("%d/%m").to_string(), e.balance)).collect()
+    }
+
+    fn rows(expected: &[(&str, f64)]) -> Vec<(String, f64)> {
+        expected.iter().map(|(day, b)| (day.to_string(), *b)).collect()
+    }
+
+    /// Balances of the entries of operation `id`.
+    fn entries_of(data: &AppData, id: &str) -> Vec<f64> {
+        data.entries.iter().filter(|e| e.operation_id.as_deref() == Some(id)).map(|e| e.balance).collect()
+    }
+
+    /// The profile as undoing must give it back. Left out: the imports
+    /// themselves, entry ids and `modified_at` (the only things allowed to
+    /// change); entries compared in (account, day, rank) order.
+    fn state(s: &dyn Store) -> String {
+        serde_json::to_string_pretty(&normalized(s)).unwrap()
+    }
+
+    /// `state`, also without operation ids (their journal rank instead) nor
+    /// creation times: two stores that went different ways compare.
+    fn shape(s: &dyn Store) -> String {
+        let mut data = normalized(s);
+        let ids: HashMap<String, String> =
+            data.operations.iter().enumerate().map(|(i, o)| (o.id.clone(), format!("op#{i}"))).collect();
+        let rename = |id: &mut String| *id = ids.get(id.as_str()).cloned().unwrap_or_default();
+        for o in &mut data.operations {
+            rename(&mut o.id);
+            o.created_at = epoch();
+        }
+        data.entries.iter_mut().filter_map(|e| e.operation_id.as_mut()).for_each(rename);
+        data.plan_occurrences.iter_mut().filter_map(|o| o.operation_id.as_mut()).for_each(rename);
+        serde_json::to_string_pretty(&data).unwrap()
+    }
+
+    fn normalized(s: &dyn Store) -> AppData {
+        let mut data = regis(s);
+        data.imports.clear();
+        let mut ranked: Vec<(usize, Entry)> = data.entries.drain(..).enumerate().collect();
+        ranked.sort_by(|(i, a), (j, b)| (&a.account_id, a.date, i).cmp(&(&b.account_id, b.date, j)));
+        data.entries = ranked.into_iter().map(|(_, e)| Entry { id: String::new(), modified_at: epoch(), ..e }).collect();
+        for o in &mut data.operations {
+            o.modified_at = epoch();
+            for e in &mut o.effects {
+                if let Effect::Entry { entry_id } = e {
+                    entry_id.clear();
+                }
+            }
+        }
+        for p in &mut data.positions {
+            p.modified_at = epoch();
+        }
+        data
+    }
+
+    /// Typed by hand: deposit of 200 on 05/11, buy of 10 CW8 on 08/11 without fees.
+    fn typed_november(s: &dyn Store) -> Vec<Operation> {
+        enter(s, vec![deposit(d(11, 5), 200.0), buy(d(11, 8), 10.0, 48.26, 0.0)])
+    }
+
+    /// The deposit is right, the buy was on 06/11 with 0,99 € of fees, a fee
+    /// and a dividend are missing.
+    fn statement() -> ImportRequest {
+        request(vec![
+            cash(ImportKind::Deposit, d(11, 5), 200.0),
+            trade(ImportKind::Buy, d(11, 6), 10.0, 48.26, 0.99),
+            cash(ImportKind::Fee, d(11, 15), -1.99),
+            dividend(d(11, 20), 12.40),
+        ])
+    }
+
+    /// 500 + 200 − 483,59 − 1,99 + 12,40.
+    const END_CASH: f64 = 226.82;
+
+    /// Typed by hand: deposit of 1 000 on 03/11, buy of 10 CW8 on 08/11,
+    /// point at 928,83 on 27/11; a DCA of CW8 on the 28th. The statement:
+    /// the buy to correct, a fee, a dividend and a sale before the point, the
+    /// DCA buy after it.
+    fn rich(s: &dyn Store) -> ImportRequest {
+        setup(s);
+        edit(s, |data| data.plans.push(dca(28)));
+        enter(s, vec![deposit(d(11, 3), 1000.0), buy(d(11, 8), 10.0, 48.26, 0.0), correction(d(11, 27), 928.83)]);
+        let lines = vec![
+            cash(ImportKind::Deposit, d(11, 3), 1000.0),
+            trade(ImportKind::Buy, d(11, 6), 10.0, 48.26, 0.99),
+            cash(ImportKind::Fee, d(11, 15), -1.99),
+            dividend(d(11, 20), 12.40),
+            trade(ImportKind::Sell, d(11, 22), 3.0, 51.0, 0.99),
+            trade(ImportKind::Buy, d(11, 28), 5.0, 50.0, 0.0),
+        ];
+        // 928,83 on 27/11, then the DCA buy of 250,00.
+        closing(request(lines), 678.83, 22.0)
+    }
+
+    fn check_writes_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        typed_november(s);
+        let before = h.fingerprint();
+        let r = check(s, &closing(statement(), END_CASH, 20.0));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(statuses(&r), [Status::Correct, Status::Fix, Status::Add, Status::Add]);
+        assert_eq!(r.key.len(), 16);
+        assert!(r.summary.starts_with("PEA · novembre 2026\n"), "{}", r.summary);
+        assert_eq!(h.fingerprint(), before, "nothing written");
+        assert!(regis(s).imports.is_empty());
+    }
+
+    fn save_applies_adds_and_fixes_keeping_points(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let typed = typed_november(s);
+        enter(s, vec![correction(d(11, 27), END_CASH)]);
+        let buy_id = typed[1].id.clone();
+        let saved = save(s, &closing(statement(), END_CASH, 20.0)).unwrap();
+        assert!(!saved.already);
+        assert!(saved.report.errors.is_empty() && saved.report.warnings.is_empty(), "{:?}", saved.report);
+        let data = regis(s);
+        assert_eq!(
+            balances(&data, d(11, 1)),
+            rows(&[("05/11", 700.0), ("06/11", 216.41), ("15/11", 214.42), ("20/11", 226.82), ("27/11", 226.82)]),
+            "the point of 27/11 keeps its balance"
+        );
+        // Corrected in place: same id, same rank.
+        assert_eq!(data.operations[1].id, buy_id);
+        assert_eq!(serde_json::from_value::<Op>(data.operations[1].request.clone()).unwrap(), buy(d(11, 6), 10.0, 48.26, 0.99));
+        assert_eq!(data.positions[0].shares, 20.0);
+        assert_eq!(data.imports.len(), 1);
+        let record = &data.imports[0];
+        assert_eq!(record.id, id(&saved));
+        assert_eq!(record.added.len(), 2);
+        assert!(record.added.iter().all(|id| data.operations.iter().any(|o| &o.id == id)));
+        let places = Some(vec![EntryPlace { account_id: "pea".into(), date: d(11, 8), points: 0, rank: 0, prev_point: None, next_points: vec![] }]);
+        assert_eq!(record.corrected, vec![Corrected { operation_id: buy_id, before: buy(d(11, 8), 10.0, 48.26, 0.0), places }]);
+        assert_eq!(record.summary, saved.report.summary);
+        assert_eq!((record.period_from, record.period_to, record.account_id.as_str()), (d(11, 1), d(11, 30), "pea"));
+        assert_eq!(record.undone_at, None);
+    }
+
+    fn save_refuses_with_blocking_error(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = h.fingerprint();
+        let req = request(vec![cash(ImportKind::Fee, d(11, 15), -1.99), cash(ImportKind::Deposit, d(10, 15), 100.0)]);
+        let message = "Date hors p\u{e9}riode : 15/10/2026 (versement).";
+        assert_eq!(check(s, &req).errors, vec![Issue { index: Some(1), message: message.into() }]);
+        match save(s, &req) {
+            Err(StorageError::Invalid(m)) => assert_eq!(m, message),
+            other => panic!("refusal expected: {other:?}"),
+        }
+        assert_eq!(h.fingerprint(), before, "refused: nothing written");
+    }
+
+    fn reconciliation_without_point_blocks(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        typed_november(s);
+        let before = h.fingerprint();
+        let req = closing(statement(), 228.81, 21.0);
+        let r = check(s, &req);
+        let cash_gap = "Esp\u{e8}ces au 30/11 : 228,81 \u{20ac} au relev\u{e9}, 226,82 \u{20ac} dans Scrat";
+        let shares_gap = "Amundi MSCI World au 30/11 : 21 parts au relev\u{e9}, 20 dans Scrat";
+        assert_eq!(r.errors, vec![issue(cash_gap), issue(shares_gap)]);
+        assert!(r.summary.contains(cash_gap) && r.summary.contains(shares_gap), "{}", r.summary);
+        match save(s, &req) {
+            Err(StorageError::Invalid(m)) => assert_eq!(m, cash_gap),
+            other => panic!("refusal expected: {other:?}"),
+        }
+        assert_eq!(h.fingerprint(), before, "refused: nothing written");
+    }
+
+    fn reconciliation_with_point_warns(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![correction(d(11, 27), 1201.46)]);
+        let mut req = request(vec![cash(ImportKind::Deposit, d(11, 5), 705.44), cash(ImportKind::Fee, d(11, 15), -1.99)]);
+        req.closing_cash = Some(1203.45);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let gap = "Esp\u{e8}ces au 30/11 : 1 203,45 \u{20ac} au relev\u{e9}, 1 201,46 \u{20ac} dans Scrat ; point du 27/11";
+        assert_eq!(r.warnings, vec![issue(gap)]);
+        assert!(r.summary.contains(gap), "{}", r.summary);
+        save(s, &req).unwrap();
+        assert_eq!(balances(&regis(s), d(11, 1)).last(), Some(&("27/11".to_string(), 1201.46)), "the point holds");
+    }
+
+    fn opening_gap_warns_and_period_change_decides(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(9, 15), 200.0)]); // 700,00 € on 30/09
+        let req = ImportRequest {
+            period_from: d(10, 1),
+            period_to: d(10, 31),
+            opening_cash: Some(719.92),
+            closing_cash: Some(817.93),
+            ..request(vec![cash(ImportKind::Deposit, d(10, 10), 100.0), cash(ImportKind::Fee, d(10, 20), -1.99)])
+        };
+        let r = check(s, &req);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let earlier = "Esp\u{e8}ces au 30/09 : 719,92 \u{20ac} au relev\u{e9}, 700,00 \u{20ac} dans Scrat : \u{e9}cart ant\u{e9}rieur au relev\u{e9}";
+        assert_eq!(r.warnings, vec![issue(earlier)]);
+        assert!(r.summary.contains("Mouvements d'esp\u{e8}ces du 01/10 au 31/10 : +98,01 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        // A withdrawal typed in October, absent from the statement: the period's change differs.
+        enter(s, vec![withdrawal(d(10, 25), 50.0)]);
+        let r = check(s, &req);
+        let gap = "Mouvements d'esp\u{e8}ces du 01/10 au 31/10 : +98,01 \u{20ac} au relev\u{e9}, +48,01 \u{20ac} dans Scrat";
+        assert_eq!(r.errors, vec![issue(gap)]);
+        assert!(matches!(save(s, &req), Err(StorageError::Invalid(m)) if m == gap));
+    }
+
+    fn before_lines_are_listed_not_applied(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        edit(s, |data| data.entries.push(typed_balance("e1", d(11, 3), 650.0)));
+        let req = request(vec![
+            cash(ImportKind::Deposit, d(11, 1), 100.0),
+            cash(ImportKind::Deposit, d(11, 2), 50.0),
+            cash(ImportKind::Fee, d(11, 15), -1.99),
+        ]);
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Before, Status::Before, Status::Add]);
+        let data = regis(s);
+        assert_eq!(data.operations.len(), 1, "only the fee");
+        assert_eq!(data.imports[0].added, vec![data.operations[0].id.clone()]);
+        let summary = &saved.report.summary;
+        assert!(
+            summary.contains("\nAvant le suivi par op\u{e9}rations (jusqu'au 03/11/2026) : 2 op\u{e9}rations, non import\u{e9}es\n"),
+            "{summary}"
+        );
+        assert!(saved.report.warnings.contains(&issue("Pas de situation de fin : rien \u{e0} rapprocher")));
+        assert!(summary.contains("\nPas de situation de fin : rien \u{e0} rapprocher"), "{summary}");
+    }
+
+    fn import_confirms_matching_dca_occurrence(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        edit(s, |data| data.plans.push(dca(5)));
+        let due = |s: &dyn Store| -> Vec<(String, NaiveDate)> {
+            due_occurrences(&regis(s), &PriceHistory::default(), today()).into_iter().map(|o| (o.plan_id, o.date)).collect()
+        };
+        assert_eq!(due(s), [("dca".to_string(), d(11, 5))]);
+        // 11 days away: not that occurrence.
+        assert!(check(s, &request(vec![trade(ImportKind::Buy, d(11, 16), 5.0, 50.0, 0.0)])).dca.is_empty());
+        let saved = save(s, &request(vec![trade(ImportKind::Buy, d(11, 6), 5.0, 50.0, 0.0)])).unwrap();
+        let confirmed = ConfirmedOccurrence { plan_id: "dca".into(), date: d(11, 5) };
+        assert_eq!(saved.report.dca, vec![confirmed.clone()]);
+        let data = regis(s);
+        assert_eq!(data.imports[0].confirmed, vec![confirmed]);
+        let occurrence = PlanOccurrence {
+            plan_id: "dca".into(),
+            date: d(11, 5),
+            status: OccurrenceStatus::Confirmed,
+            operation_id: Some(data.imports[0].added[0].clone()),
+        };
+        assert_eq!(data.plan_occurrences, vec![occurrence]);
+        assert!(due(s).is_empty());
+        assert!(saved.report.summary.contains("\n\u{c9}ch\u{e9}ance DCA confirm\u{e9}e : Amundi MSCI World, novembre\n"));
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert!(regis(s).plan_occurrences.is_empty());
+        assert_eq!(due(s), [("dca".to_string(), d(11, 5))], "due again");
+    }
+
+    fn save_twice_is_idempotent(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        typed_november(s);
+        let req = closing(statement(), END_CASH, 20.0);
+        let first = save(s, &req).unwrap();
+        assert!(!first.already);
+        let written = h.fingerprint();
+        let count = regis(s).operations.len();
+        let again = save(s, &req).unwrap();
+        assert!(again.already);
+        assert_eq!(again.import_id, first.import_id);
+        assert_eq!(again.report.summary, first.report.summary);
+        assert_eq!(h.fingerprint(), written, "nothing written");
+        assert_eq!(regis(s).operations.len(), count);
+        // The same lines in another order: the same statement.
+        let mut shuffled = req.clone();
+        shuffled.operations.reverse();
+        assert!(save(s, &shuffled).unwrap().already);
+        // Once undone, importing it again is a new import.
+        undo_import(s, "regis", id(&first)).unwrap();
+        let third = save(s, &req).unwrap();
+        assert!(!third.already);
+        assert_ne!(third.import_id, first.import_id);
+    }
+
+    fn undo_restores_state(h: &dyn Harness) {
+        let s = h.store();
+        let req = rich(s);
+        let before = state(s);
+        let saved = save(s, &req).unwrap();
+        assert!(saved.report.errors.is_empty() && saved.report.warnings.is_empty(), "{:?}", saved.report);
+        assert_eq!(saved.report.dca.len(), 1);
+        assert_ne!(state(s), before);
+        let undone = undo_import(s, "regis", id(&saved)).unwrap();
+        assert!(undone.undone_at.is_some());
+        assert_eq!(state(s), before, "balances, shares, PRU, journal and occurrences as before");
+        let data = regis(s);
+        assert_eq!(data.imports.len(), 1, "the import stays, undone");
+        assert_eq!(data.imports[0], undone);
+        // Undoing again writes nothing.
+        let written = h.fingerprint();
+        assert_eq!(undo_import(s, "regis", id(&saved)).unwrap(), undone);
+        assert_eq!(h.fingerprint(), written);
+    }
+
+    fn undo_refused_when_later_op_depends(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let saved = save(s, &request(vec![trade(ImportKind::Buy, d(11, 10), 5.0, 50.0, 0.0)])).unwrap();
+        enter(s, vec![sell(d(11, 25), 15.0, 52.0, 0.0)]);
+        let before = h.fingerprint();
+        match undo_import(s, "regis", id(&saved)) {
+            Err(StorageError::Conflict(m)) => assert_eq!(m, "Annulation impossible : parts n\u{e9}gatives le 25/11/2026"),
+            other => panic!("refusal expected: {other:?}"),
+        }
+        assert_eq!(h.fingerprint(), before, "refused: nothing written");
+        assert!(regis(s).imports[0].undone_at.is_none());
+    }
+
+    fn summary_lists_sections(h: &dyn Harness) {
+        let s = h.store();
+        let req = rich(s);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        let lines: Vec<&str> = r.summary.lines().collect();
+        let squeezed: Vec<String> = lines.iter().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+        assert_eq!(
+            squeezed,
+            [
+                "PEA \u{b7} novembre 2026",
+                "\u{c0} ajouter",
+                "15/11 Frais \u{2212}1,99 \u{20ac}",
+                "20/11 Dividende Amundi MSCI World +12,40 \u{20ac}",
+                "22/11 Vente 3 \u{d7} Amundi MSCI World +152,01 \u{20ac}",
+                "28/11 Achat 5 \u{d7} Amundi MSCI World \u{2212}250,00 \u{20ac}",
+                "\u{c0} corriger",
+                "Achat 10 \u{d7} Amundi MSCI World date 08/11 \u{2192} 06/11, frais 0,00 \u{20ac} \u{2192} 0,99 \u{20ac}",
+                "D\u{e9}j\u{e0} juste : 1 op\u{e9}ration",
+                "\u{c9}ch\u{e9}ance DCA confirm\u{e9}e : Amundi MSCI World, novembre",
+                "Esp\u{e8}ces au 30/11 : 678,83 \u{20ac} = relev\u{e9} \u{2713}",
+                "Parts au 30/11 : 1 ligne = relev\u{e9} \u{2713}",
+            ]
+        );
+        // Items indented under their section, amounts in one column.
+        let adds = &lines[2..6];
+        assert!(adds.iter().all(|l| l.starts_with("  ")));
+        assert!(adds.iter().all(|l| l.chars().count() == adds[0].chars().count()), "{adds:?}");
+        assert!(lines[7].starts_with("  Achat"));
+    }
+
+    fn edit_imported_fee_before_point_is_accepted(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![correction(d(11, 27), 1000.0)]);
+        save(s, &request(vec![cash(ImportKind::Fee, d(11, 15), -1.99)])).unwrap();
+        let fee_id = regis(s).imports[0].added[0].clone();
+        update_operation(s, "regis", &fee_id, Replay { op: fee(d(11, 14), 2.5), expected_cash: None }, today()).unwrap();
+        assert_eq!(balances(&regis(s), d(11, 1)), rows(&[("14/11", 497.5), ("27/11", 1000.0)]), "the point keeps its balance");
+    }
+
+    fn edit_imported_buy_fees_keeps_cash(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![correction(d(11, 27), 1000.0)]);
+        save(s, &request(vec![trade(ImportKind::Buy, d(11, 15), 2.0, 40.0, 1.5)])).unwrap();
+        let buy_id = regis(s).imports[0].added[0].clone();
+        assert_eq!(entries_of(&regis(s), &buy_id), [418.5]);
+        update_operation(s, "regis", &buy_id, Replay { op: buy(d(11, 15), 2.0, 40.0, 2.5), expected_cash: None }, today())
+            .unwrap();
+        let data = regis(s);
+        assert_eq!(entries_of(&data, &buy_id), [417.5], "the settlement follows the new fees");
+        assert_eq!(balances(&data, d(11, 1)).last(), Some(&("27/11".to_string(), 1000.0)));
+        assert_eq!(data.positions[0].shares, 12.0);
+    }
+
+    fn undo_skips_operation_deleted_by_hand(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(11, 8), 100.0)]);
+        let before = state(s);
+        let req = request(vec![cash(ImportKind::Deposit, d(11, 5), 100.0), cash(ImportKind::Fee, d(11, 15), -1.99)]);
+        // The added fee deleted by hand: skipped, the rest undone exactly.
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Fix, Status::Add]);
+        delete_operation(s, "regis", &regis(s).imports[0].added[0]).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(state(s), before);
+        // The corrected deposit deleted by hand: not brought back.
+        let again = save(s, &req).unwrap();
+        delete_operation(s, "regis", &regis(s).imports[1].corrected[0].operation_id).unwrap();
+        let undone = undo_import(s, "regis", id(&again)).unwrap();
+        assert!(undone.undone_at.is_some());
+        let data = regis(s);
+        assert!(data.operations.is_empty(), "{:?}", data.operations);
+        assert_eq!(balances(&data, d(11, 1)), rows(&[]));
+    }
+
+    fn undo_after_account_deleted_marks_undone(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let saved = save(s, &request(vec![cash(ImportKind::Fee, d(11, 15), -1.99)])).unwrap();
+        assert!(ops::delete_account(s, "regis", "pea").unwrap());
+        let undone = undo_import(s, "regis", id(&saved)).unwrap();
+        assert!(undone.undone_at.is_some());
+        assert_eq!(regis(s).imports[0], undone);
+    }
+
+    fn list_imports_most_recent_first(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let first = save(s, &request(vec![cash(ImportKind::Fee, d(11, 15), -1.99)])).unwrap();
+        let second = save(s, &request(vec![cash(ImportKind::Fee, d(11, 16), -2.5)])).unwrap();
+        undo_import(s, "regis", id(&first)).unwrap();
+        let listed = list_imports(s, "regis").unwrap();
+        let ids: Vec<&str> = listed.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, [id(&second), id(&first)]);
+        assert!(listed[1].undone_at.is_some(), "undone ones listed too");
+    }
+
+    fn engine_refusal_is_reported(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = h.fingerprint();
+        // Fees above the sale's proceeds: the planner lets it through, the engine refuses.
+        let req = request(vec![cash(ImportKind::Fee, d(11, 5), -1.99), trade(ImportKind::Sell, d(11, 10), 1.0, 10.0, 20.0)]);
+        let message = "Frais sup\u{e9}rieurs au produit de la vente";
+        assert_eq!(check(s, &req).errors, vec![Issue { index: Some(1), message: message.into() }]);
+        assert!(matches!(save(s, &req), Err(StorageError::Invalid(m)) if m == message));
+        assert_eq!(h.fingerprint(), before, "refused: nothing written");
+    }
+
+    fn same_day_buy_goes_before_sale(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        // 10 held; the sale of 12 needs the 5 bought the same day, listed after it.
+        let req = request(vec![
+            trade(ImportKind::Sell, d(11, 10), 12.0, 50.0, 0.0),
+            trade(ImportKind::Buy, d(11, 10), 5.0, 48.0, 0.0),
+        ]);
+        let saved = save(s, &req).unwrap();
+        assert!(saved.report.errors.is_empty(), "{:?}", saved.report.errors);
+        assert_eq!(regis(s).positions[0].shares, 3.0);
+    }
+
+    fn save_with_nothing_to_change_writes_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(11, 5), 200.0), fee(d(11, 15), 1.99)]);
+        let before = h.fingerprint();
+        let snapshot = state(s);
+        let req = closing(
+            request(vec![cash(ImportKind::Deposit, d(11, 5), 200.0), cash(ImportKind::Fee, d(11, 15), -1.99)]),
+            698.01,
+            10.0,
+        );
+        let checked = check(s, &req);
+        assert_eq!(statuses(&checked), [Status::Correct, Status::Correct]);
+        let done = "Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.";
+        assert!(checked.summary.ends_with(&format!("\n{done}")), "{}", checked.summary);
+        let saved = save(s, &req).unwrap();
+        assert_eq!((saved.import_id.as_deref(), saved.already), (None, false));
+        assert!(saved.report.errors.is_empty(), "{:?}", saved.report.errors);
+        assert!(saved.report.summary.ends_with(&format!("\n{done}")), "{}", saved.report.summary);
+        assert_eq!(h.fingerprint(), before, "nothing written");
+        assert_eq!(state(s), snapshot);
+        assert!(list_imports(s, "regis").unwrap().is_empty(), "no record");
+    }
+
+    /// Typed: deposit of 1000 on 03/11, a point of 1500 on 27/11, then a buy
+    /// the same day (after the point), a deposit of 100 on 29/11.
+    fn after_same_day_point(s: &dyn Store) -> Vec<Operation> {
+        setup(s);
+        [deposit(d(11, 3), 1000.0), correction(d(11, 27), 1500.0), buy(d(11, 27), 10.0, 48.26, 0.0), deposit(d(11, 29), 100.0)]
+            .into_iter()
+            .flat_map(|op| enter(s, vec![op]))
+            .collect()
+    }
+
+    /// The statement of `after_same_day_point`, the buy on `day` with 0,99 € of fees.
+    fn same_day_statement(day: NaiveDate) -> ImportRequest {
+        request(vec![
+            cash(ImportKind::Deposit, d(11, 3), 1000.0),
+            trade(ImportKind::Buy, day, 10.0, 48.26, 0.99),
+            cash(ImportKind::Deposit, d(11, 29), 100.0),
+        ])
+    }
+
+    const TYPED_AROUND_POINT: [(&str, f64); 4] = [("03/11", 1500.0), ("27/11", 1500.0), ("27/11", 1017.4), ("29/11", 1117.4)];
+
+    fn fix_after_same_day_point_keeps_its_side(h: &dyn Harness) {
+        let s = h.store();
+        let typed = after_same_day_point(s);
+        let before = state(s);
+        assert_eq!(balances(&regis(s), d(11, 1)), rows(&TYPED_AROUND_POINT));
+        let saved = save(s, &same_day_statement(d(11, 27))).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Correct, Status::Fix, Status::Correct]);
+        let data = regis(s);
+        assert_eq!(
+            balances(&data, d(11, 1)),
+            rows(&[("03/11", 1500.0), ("27/11", 1500.0), ("27/11", 1016.41), ("29/11", 1116.41)]),
+            "the buy stays after the point, the fees reach 29/11"
+        );
+        let place = EntryPlace { account_id: "pea".into(), date: d(11, 27), points: 1, rank: 0, prev_point: Some(typed[1].id.clone()), next_points: vec![] };
+        assert_eq!(data.imports[0].corrected[0].operation_id, typed[2].id);
+        assert_eq!(data.imports[0].corrected[0].places, Some(vec![place]));
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(balances(&regis(s), d(11, 1)), rows(&TYPED_AROUND_POINT));
+        assert_eq!(state(s), before);
+    }
+
+    fn date_fix_undoes_back_after_the_point(h: &dyn Harness) {
+        let s = h.store();
+        after_same_day_point(s);
+        let before = state(s);
+        let saved = save(s, &same_day_statement(d(11, 25))).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Correct, Status::Fix, Status::Correct]);
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("25/11", 1016.41), ("27/11", 1500.0), ("29/11", 1600.0)]),
+            "on 25/11, before the point that now holds it"
+        );
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(balances(&regis(s), d(11, 1)), rows(&TYPED_AROUND_POINT), "back after the point of 27/11");
+        assert_eq!(state(s), before);
+    }
+
+    fn fix_keeps_its_rank_among_the_day(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![correction(d(11, 27), 1500.0)]);
+        enter(s, vec![buy(d(11, 27), 10.0, 48.26, 0.0)]);
+        enter(s, vec![deposit(d(11, 27), 100.0)]);
+        let before = state(s);
+        let req = request(vec![trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99), cash(ImportKind::Deposit, d(11, 27), 100.0)]);
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Fix, Status::Correct]);
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1500.0), ("27/11", 1016.41), ("27/11", 1116.41)]),
+            "the buy keeps its rank, before the deposit"
+        );
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(state(s), before);
+    }
+
+    fn hand_edit_of_corrected_op_keeps_its_side(h: &dyn Harness) {
+        let s = h.store();
+        let typed = after_same_day_point(s);
+        save(s, &same_day_statement(d(11, 27))).unwrap();
+        update_operation(s, "regis", &typed[2].id, Replay { op: buy(d(11, 27), 10.0, 48.26, 1.5), expected_cash: None }, today())
+            .unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("27/11", 1500.0), ("27/11", 1015.9), ("29/11", 1115.9)])
+        );
+    }
+
+    fn hand_edit_of_imported_op_refuses_negative_cash(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let typed = enter(s, vec![fee(d(11, 15), 1.99)]);
+        let too_much = Replay { op: fee(d(11, 15), 10000.0), expected_cash: None };
+        let refused = "Esp\u{e8}ces insuffisantes le 15/11/2026 : ajoute un versement";
+        let r = update_operation(s, "regis", &typed[0].id, too_much.clone(), today());
+        assert!(matches!(r, Err(StorageError::Conflict(ref m)) if m == refused), "{r:?}");
+        delete_operation(s, "regis", &typed[0].id).unwrap();
+        // Imported (dated before a point), the same refusal.
+        enter(s, vec![correction(d(11, 27), 1000.0)]);
+        save(s, &request(vec![cash(ImportKind::Fee, d(11, 15), -1.99)])).unwrap();
+        let fee_id = regis(s).imports[0].added[0].clone();
+        let written = h.fingerprint();
+        let r = update_operation(s, "regis", &fee_id, too_much, today());
+        assert!(matches!(r, Err(StorageError::Conflict(ref m)) if m == refused), "{r:?}");
+        assert_eq!(h.fingerprint(), written, "refused: nothing written");
+    }
+
+    fn hand_delete_of_imported_op_refuses_negative_cash(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let saved = save(s, &request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0)])).unwrap();
+        enter(s, vec![fee(d(11, 20), 1400.0)]);
+        let deposit_id = regis(s).imports[0].added[0].clone();
+        let written = h.fingerprint();
+        let r = delete_operation(s, "regis", &deposit_id);
+        let refused = "Annulation impossible : esp\u{e8}ces n\u{e9}gatives le 20/11/2026";
+        assert!(matches!(r, Err(StorageError::Conflict(ref m)) if m == refused), "{r:?}");
+        assert_eq!(h.fingerprint(), written, "refused: nothing written");
+        // Undoing the import itself is not a hand edit: the import's rule.
+        undo_import(s, "regis", id(&saved)).unwrap();
+    }
+
+    fn undo_after_a_later_import_keeps_the_side(h: &dyn Harness) {
+        let s = h.store();
+        after_same_day_point(s);
+        let a = save(s, &same_day_statement(d(11, 27))).unwrap();
+        // A later import adds a fee before the point of the same day.
+        let mut b = request(vec![cash(ImportKind::Fee, d(11, 27), -1.0)]);
+        b.source = "autre".into();
+        save(s, &b).unwrap();
+        undo_import(s, "regis", id(&a)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("27/11", 1499.0), ("27/11", 1500.0), ("27/11", 1017.4), ("29/11", 1117.4)]),
+            "the buy back after the point"
+        );
+        let only_b = JsonHarness::new("only_b");
+        after_same_day_point(only_b.store());
+        save(only_b.store(), &b).unwrap();
+        assert_eq!(shape(s), shape(only_b.store()), "exactly B alone");
+    }
+
+    /// Typed on 27/11: a point of 1500, a fee of 10, a buy, a point of 1200;
+    /// a deposit of 100 on 29/11.
+    fn between_two_points(s: &dyn Store) -> Vec<Operation> {
+        setup(s);
+        [
+            correction(d(11, 27), 1500.0),
+            fee(d(11, 27), 10.0),
+            buy(d(11, 27), 10.0, 48.26, 0.0),
+            correction(d(11, 27), 1200.0),
+            deposit(d(11, 29), 100.0),
+        ]
+        .into_iter()
+        .flat_map(|op| enter(s, vec![op]))
+        .collect()
+    }
+
+    fn undo_after_hand_delete_between_two_points(h: &dyn Harness) {
+        let s = h.store();
+        let typed = between_two_points(s);
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1500.0), ("27/11", 1490.0), ("27/11", 1007.4), ("27/11", 1200.0), ("29/11", 1300.0)])
+        );
+        let req = request(vec![
+            cash(ImportKind::Fee, d(11, 27), -10.0),
+            trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99),
+            cash(ImportKind::Deposit, d(11, 29), 100.0),
+        ]);
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Correct, Status::Fix, Status::Correct]);
+        // The fee before the buy deleted by hand, then the import undone.
+        delete_operation(s, "regis", &typed[1].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1500.0), ("27/11", 1017.4), ("27/11", 1200.0), ("29/11", 1300.0)]),
+            "the buy back between the two points"
+        );
+        let reference = JsonHarness::new("fee_deleted");
+        let r = between_two_points(reference.store());
+        delete_operation(reference.store(), "regis", &r[1].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()), "as if only the fee had been deleted");
+    }
+
+    fn undo_after_hand_redating_keeps_the_side(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let typed: Vec<Operation> = [
+            deposit(d(11, 3), 1000.0),
+            buy(d(11, 20), 5.0, 48.26, 0.0),
+            correction(d(11, 27), 1500.0),
+            buy(d(11, 27), 10.0, 48.26, 0.0),
+            deposit(d(11, 29), 100.0),
+        ]
+        .into_iter()
+        .flat_map(|op| enter(s, vec![op]))
+        .collect();
+        let before = state(s);
+        let req = request(vec![
+            cash(ImportKind::Deposit, d(11, 3), 1000.0),
+            trade(ImportKind::Buy, d(11, 20), 5.0, 48.26, 0.99),
+            trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99),
+            cash(ImportKind::Deposit, d(11, 29), 100.0),
+        ]);
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Correct, Status::Fix, Status::Fix, Status::Correct]);
+        // The first buy moved by hand to 27/11: it goes before the point.
+        let moved = Replay { op: buy(d(11, 27), 5.0, 48.26, 0.99), expected_cash: None };
+        update_operation(s, "regis", &typed[1].id, moved, today()).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("27/11", 1257.71), ("27/11", 1500.0), ("27/11", 1016.41), ("29/11", 1116.41)])
+        );
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(state(s), before, "the second buy back after the point, the first back on 20/11");
+    }
+
+    fn undo_after_hand_delete_of_an_earlier_point(h: &dyn Harness) {
+        let s = h.store();
+        let typed = between_two_points(s);
+        let req = request(vec![
+            cash(ImportKind::Fee, d(11, 27), -10.0),
+            trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99),
+            cash(ImportKind::Deposit, d(11, 29), 100.0),
+        ]);
+        let saved = save(s, &req).unwrap();
+        // The first point of the day deleted by hand, then the import undone.
+        delete_operation(s, "regis", &typed[0].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 490.0), ("27/11", 7.4), ("27/11", 1200.0), ("29/11", 1300.0)]),
+            "the buy back before the point that followed it"
+        );
+        let reference = JsonHarness::new("first_point_deleted");
+        let r = between_two_points(reference.store());
+        delete_operation(reference.store(), "regis", &r[0].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()), "as if only the point had been deleted");
+    }
+
+    /// Typed on 27/11: points of 1500 and 1200, a buy, a point of 1000; a
+    /// deposit of 100 on 29/11.
+    fn between_three_points(s: &dyn Store) -> Vec<Operation> {
+        setup(s);
+        [
+            correction(d(11, 27), 1500.0),
+            correction(d(11, 27), 1200.0),
+            buy(d(11, 27), 10.0, 48.26, 0.0),
+            correction(d(11, 27), 1000.0),
+            deposit(d(11, 29), 100.0),
+        ]
+        .into_iter()
+        .flat_map(|op| enter(s, vec![op]))
+        .collect()
+    }
+
+    fn undo_after_hand_delete_of_the_first_of_three_points(h: &dyn Harness) {
+        let s = h.store();
+        let typed = between_three_points(s);
+        let req = request(vec![trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99), cash(ImportKind::Deposit, d(11, 29), 100.0)]);
+        let saved = save(s, &req).unwrap();
+        delete_operation(s, "regis", &typed[0].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1200.0), ("27/11", 717.4), ("27/11", 1000.0), ("29/11", 1100.0)]),
+            "the buy back before the last point"
+        );
+        let reference = JsonHarness::new("first_of_three_deleted");
+        let r = between_three_points(reference.store());
+        delete_operation(reference.store(), "regis", &r[0].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    fn undo_after_a_new_point_the_same_day(h: &dyn Harness) {
+        let s = h.store();
+        after_same_day_point(s);
+        let saved = save(s, &same_day_statement(d(11, 27))).unwrap();
+        // A point typed later the same day: it already holds the buy.
+        enter(s, vec![correction(d(11, 27), 1300.0)]);
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("27/11", 1500.0), ("27/11", 1017.4), ("27/11", 1300.0), ("29/11", 1400.0)]),
+            "the buy back between the two points"
+        );
+        let reference = JsonHarness::new("new_point");
+        after_same_day_point(reference.store());
+        enter(reference.store(), vec![correction(d(11, 27), 1300.0)]);
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    /// Typed on 27/11: points of 1500 and 1200, then a buy; a deposit of 100 on 29/11.
+    fn after_two_points(s: &dyn Store) -> Vec<Operation> {
+        setup(s);
+        [correction(d(11, 27), 1500.0), correction(d(11, 27), 1200.0), buy(d(11, 27), 10.0, 48.26, 0.0), deposit(d(11, 29), 100.0)]
+            .into_iter()
+            .flat_map(|op| enter(s, vec![op]))
+            .collect()
+    }
+
+    fn undo_after_a_new_point_and_an_earlier_one_deleted(h: &dyn Harness) {
+        let s = h.store();
+        let typed = after_two_points(s);
+        let req = request(vec![trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99), cash(ImportKind::Deposit, d(11, 29), 100.0)]);
+        let saved = save(s, &req).unwrap();
+        // A point typed later the same day, then the first one deleted.
+        enter(s, vec![correction(d(11, 27), 1000.0)]);
+        delete_operation(s, "regis", &typed[0].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1200.0), ("27/11", 717.4), ("27/11", 1000.0), ("29/11", 1100.0)]),
+            "the buy back right after the point that preceded it"
+        );
+        let reference = JsonHarness::new("new_point_first_deleted");
+        let r = after_two_points(reference.store());
+        enter(reference.store(), vec![correction(d(11, 27), 1000.0)]);
+        delete_operation(reference.store(), "regis", &r[0].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    /// Typed on `day`, one by one after `setup`.
+    fn typed_on(s: &dyn Store, ops: Vec<Op>) -> Vec<Operation> {
+        setup(s);
+        ops.into_iter().flat_map(|op| enter(s, vec![op])).collect()
+    }
+
+    /// The statement of a day: its movements as typed, the buy with 0,99 € of fees.
+    fn fixing_the_buy(movements: Vec<ImportOp>) -> ImportRequest {
+        let mut ops = movements;
+        ops.push(trade(ImportKind::Buy, d(11, 27), 10.0, 48.26, 0.99));
+        request(ops)
+    }
+
+    fn undo_after_the_points_after_it_were_edited_and_deleted(h: &dyn Harness) {
+        let s = h.store();
+        let day = || {
+            vec![
+                correction(d(11, 27), 1500.0),
+                buy(d(11, 27), 10.0, 48.26, 0.0),
+                correction(d(11, 27), 1200.0),
+                correction(d(11, 27), 1100.0),
+                deposit(d(11, 29), 100.0),
+            ]
+        };
+        // By hand: the first point edited (it moves to the evening), the second deleted.
+        let by_hand = |s: &dyn Store, typed: &[Operation]| {
+            let edit = Replay { op: correction(d(11, 27), 1510.0), expected_cash: None };
+            update_operation(s, "regis", &typed[0].id, edit, today()).unwrap();
+            delete_operation(s, "regis", &typed[2].id).unwrap();
+        };
+        let typed = typed_on(s, day());
+        let saved = save(s, &fixing_the_buy(vec![cash(ImportKind::Deposit, d(11, 29), 100.0)])).unwrap();
+        by_hand(s, &typed);
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 17.4), ("27/11", 1100.0), ("27/11", 1510.0), ("29/11", 1610.0)]),
+            "the buy back before the point that followed it"
+        );
+        let reference = JsonHarness::new("points_edited_and_deleted");
+        let r = typed_on(reference.store(), day());
+        by_hand(reference.store(), &r);
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    fn undo_after_the_next_point_moved_to_the_evening(h: &dyn Harness) {
+        let s = h.store();
+        let day = || {
+            vec![
+                buy(d(11, 27), 10.0, 48.26, 0.0),
+                correction(d(11, 27), 1200.0),
+                deposit(d(11, 27), 50.0),
+                correction(d(11, 27), 1100.0),
+            ]
+        };
+        let by_hand = |s: &dyn Store, typed: &[Operation]| {
+            let edit = Replay { op: correction(d(11, 27), 1250.0), expected_cash: None };
+            update_operation(s, "regis", &typed[1].id, edit, today()).unwrap();
+        };
+        let typed = typed_on(s, day());
+        let saved = save(s, &fixing_the_buy(vec![cash(ImportKind::Deposit, d(11, 27), 50.0)])).unwrap();
+        by_hand(s, &typed);
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 17.4), ("27/11", 67.4), ("27/11", 1100.0), ("27/11", 1250.0)]),
+            "the buy back before the deposit that followed it"
+        );
+        let reference = JsonHarness::new("next_point_moved");
+        let r = typed_on(reference.store(), day());
+        by_hand(reference.store(), &r);
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    fn undo_after_the_previous_point_deleted_keeps_the_order(h: &dyn Harness) {
+        let s = h.store();
+        let day = || {
+            vec![
+                deposit(d(11, 27), 20.0),
+                correction(d(11, 27), 1500.0),
+                fee(d(11, 27), 10.0),
+                buy(d(11, 27), 10.0, 48.26, 0.0),
+                correction(d(11, 27), 1200.0),
+            ]
+        };
+        let typed = typed_on(s, day());
+        let req = fixing_the_buy(vec![cash(ImportKind::Deposit, d(11, 27), 20.0), cash(ImportKind::Fee, d(11, 27), -10.0)]);
+        let saved = save(s, &req).unwrap();
+        delete_operation(s, "regis", &typed[1].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 520.0), ("27/11", 510.0), ("27/11", 27.4), ("27/11", 1200.0)]),
+            "the buy back after the fee"
+        );
+        let reference = JsonHarness::new("previous_point_deleted");
+        let r = typed_on(reference.store(), day());
+        delete_operation(reference.store(), "regis", &r[1].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    fn undo_after_a_movement_after_it_deleted_stays_after_its_point(h: &dyn Harness) {
+        let s = h.store();
+        let day = || {
+            vec![
+                correction(d(11, 27), 1500.0),
+                buy(d(11, 27), 10.0, 48.26, 0.0),
+                deposit(d(11, 27), 50.0),
+                correction(d(11, 27), 1200.0),
+            ]
+        };
+        let typed = typed_on(s, day());
+        let saved = save(s, &fixing_the_buy(vec![cash(ImportKind::Deposit, d(11, 27), 50.0)])).unwrap();
+        // The movement between the buy and the next point deleted by hand.
+        delete_operation(s, "regis", &typed[2].id).unwrap();
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("27/11", 1500.0), ("27/11", 1017.4), ("27/11", 1200.0)]),
+            "the buy back between the two points"
+        );
+        let reference = JsonHarness::new("movement_after_deleted");
+        let r = typed_on(reference.store(), day());
+        delete_operation(reference.store(), "regis", &r[2].id).unwrap();
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    /// Known limit: a point edited by hand (Normal mode) moves to the evening,
+    /// after the entries it held; with no point after the buy left, the buy
+    /// follows it there. Needs Normal-mode edits to keep a point's place.
+    #[test]
+    #[ignore = "Normal-mode point edits re-insert the point at the evening"]
+    fn undo_after_the_previous_point_edited_and_the_next_deleted() {
+        let h = JsonHarness::new("previous_edited_next_deleted");
+        let s = h.store();
+        let day = || vec![correction(d(11, 27), 1500.0), buy(d(11, 27), 10.0, 48.26, 0.0), correction(d(11, 27), 1200.0)];
+        let by_hand = |s: &dyn Store, typed: &[Operation]| {
+            let edit = Replay { op: correction(d(11, 27), 1510.0), expected_cash: None };
+            update_operation(s, "regis", &typed[0].id, edit, today()).unwrap();
+            delete_operation(s, "regis", &typed[2].id).unwrap();
+        };
+        let typed = typed_on(s, day());
+        let saved = save(s, &fixing_the_buy(vec![])).unwrap();
+        by_hand(s, &typed);
+        undo_import(s, "regis", id(&saved)).unwrap();
+        let reference = JsonHarness::new("previous_edited_next_deleted_ref");
+        let r = typed_on(reference.store(), day());
+        by_hand(reference.store(), &r);
+        assert_eq!(shape(s), shape(reference.store()));
+    }
+
+    fn undo_refused_while_a_later_import_fixed_the_same_op(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(11, 3), 1000.0), buy(d(11, 8), 10.0, 48.26, 0.0)]);
+        let before = state(s);
+        let fees = |f: f64, source: &str| {
+            let mut r = request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 8), 10.0, 48.26, f)]);
+            r.source = source.into();
+            r
+        };
+        let a = save(s, &fees(0.99, "Relev\u{e9} A")).unwrap();
+        let b = save(s, &fees(1.5, "Relev\u{e9} B")).unwrap();
+        assert_eq!(statuses(&b.report), [Status::Correct, Status::Fix]);
+        let written = h.fingerprint();
+        let later = regis(s).imports[1].clone();
+        let day = later.created_at.with_timezone(&chrono::Local).format("%d/%m/%Y");
+        match undo_import(s, "regis", id(&a)) {
+            Err(StorageError::Conflict(m)) => assert_eq!(m, format!("Annuler d'abord l'import du {day} (Relev\u{e9} B).")),
+            other => panic!("refusal expected: {other:?}"),
+        }
+        assert_eq!(h.fingerprint(), written, "refused: nothing written");
+        undo_import(s, "regis", id(&b)).unwrap();
+        undo_import(s, "regis", id(&a)).unwrap();
+        assert_eq!(state(s), before, "newest first: exactly as typed");
+    }
+
+    fn undo_gives_back_a_buy_without_cash(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(11, 3), 1000.0)]);
+        enter(s, vec![correction(d(11, 27), 1500.0)]);
+        // Typed after the point: the point holds its cost, no cash entry.
+        let typed = enter(s, vec![buy(d(11, 8), 10.0, 48.26, 0.0)]);
+        assert!(entries_of(&regis(s), &typed[0].id).is_empty());
+        let before = state(s);
+        let req = request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 8), 10.0, 48.26, 0.99)]);
+        let saved = save(s, &req).unwrap();
+        assert_eq!(statuses(&saved.report), [Status::Correct, Status::Fix]);
+        assert_eq!(
+            balances(&regis(s), d(11, 1)),
+            rows(&[("03/11", 1500.0), ("08/11", 1016.41), ("27/11", 1500.0)]),
+            "the fix settles the buy, the point unchanged"
+        );
+        assert_eq!(regis(s).imports[0].corrected[0].places, Some(vec![]));
+        undo_import(s, "regis", id(&saved)).unwrap();
+        assert!(entries_of(&regis(s), &typed[0].id).is_empty(), "no cash entry again");
+        assert_eq!(state(s), before);
+    }
+
+    /// A record from before `places` reads (`None`: the placement rule);
+    /// "no cash entry" (`Some([])`) is not lost on the way back.
+    #[test]
+    fn correction_places_round_trip() {
+        let legacy: Corrected =
+            serde_json::from_value(serde_json::json!({ "operation_id": "op", "before": fee(d(11, 15), 1.99) })).unwrap();
+        assert_eq!(legacy.places, None);
+        let back = serde_json::to_value(&legacy).unwrap();
+        assert!(back.get("places").is_none(), "{back}");
+        let no_cash = Corrected { places: Some(vec![]), ..legacy };
+        let back = serde_json::to_value(&no_cash).unwrap();
+        assert_eq!(back["places"], serde_json::json!([]));
+        assert_eq!(serde_json::from_value::<Corrected>(back).unwrap(), no_cash);
+        // A place from an earlier build: only its day.
+        let place: EntryPlace = serde_json::from_value(serde_json::json!({ "account_id": "pea", "date": "2026-11-27" })).unwrap();
+        let bare = EntryPlace { account_id: "pea".into(), date: d(11, 27), points: 0, rank: 0, prev_point: None, next_points: vec![] };
+        assert_eq!(place, bare);
+        assert_eq!(serde_json::to_value(&place).unwrap(), serde_json::json!({ "account_id": "pea", "date": "2026-11-27", "points": 0, "rank": 0 }));
+    }
+
+    macro_rules! on_both_backends {
+        ($($name:ident),* $(,)?) => {
+            mod json_backend {
+                $( #[test] fn $name() { super::$name(&super::JsonHarness::new(stringify!($name))); } )*
+            }
+            #[cfg(feature = "sqlite")]
+            mod sqlite_backend {
+                $( #[test] fn $name() { super::$name(&crate::storage::contract::SqliteHarness::new(stringify!($name))); } )*
+            }
+        };
+    }
+
+    on_both_backends!(
+        check_writes_nothing,
+        save_applies_adds_and_fixes_keeping_points,
+        save_refuses_with_blocking_error,
+        reconciliation_without_point_blocks,
+        reconciliation_with_point_warns,
+        opening_gap_warns_and_period_change_decides,
+        before_lines_are_listed_not_applied,
+        import_confirms_matching_dca_occurrence,
+        save_twice_is_idempotent,
+        undo_restores_state,
+        undo_refused_when_later_op_depends,
+        summary_lists_sections,
+        edit_imported_fee_before_point_is_accepted,
+        edit_imported_buy_fees_keeps_cash,
+        undo_skips_operation_deleted_by_hand,
+        undo_after_account_deleted_marks_undone,
+        list_imports_most_recent_first,
+        engine_refusal_is_reported,
+        same_day_buy_goes_before_sale,
+        save_with_nothing_to_change_writes_nothing,
+        fix_after_same_day_point_keeps_its_side,
+        date_fix_undoes_back_after_the_point,
+        fix_keeps_its_rank_among_the_day,
+        hand_edit_of_corrected_op_keeps_its_side,
+        hand_edit_of_imported_op_refuses_negative_cash,
+        hand_delete_of_imported_op_refuses_negative_cash,
+        undo_after_a_later_import_keeps_the_side,
+        undo_after_hand_delete_between_two_points,
+        undo_gives_back_a_buy_without_cash,
+        undo_after_hand_redating_keeps_the_side,
+        undo_after_hand_delete_of_an_earlier_point,
+        undo_after_hand_delete_of_the_first_of_three_points,
+        undo_after_a_new_point_the_same_day,
+        undo_after_a_new_point_and_an_earlier_one_deleted,
+        undo_refused_while_a_later_import_fixed_the_same_op,
+        undo_after_the_points_after_it_were_edited_and_deleted,
+        undo_after_the_next_point_moved_to_the_evening,
+        undo_after_the_previous_point_deleted_keeps_the_order,
+        undo_after_a_movement_after_it_deleted_stays_after_its_point,
+    );
 }
