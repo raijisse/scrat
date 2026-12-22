@@ -10,7 +10,8 @@
 
 use crate::ctx::AppCtx;
 use crate::mcp_schema as schema;
-use crate::storage::imports::{self, CheckReport, ImportRecord, ImportRequest};
+use crate::storage::imports::{self, CheckReport, ClosingLine, ImportOp, ImportRecord, ImportRequest};
+use crate::quotes::SearchResult;
 use crate::storage::{latest_balance, Position, StorageError};
 use crate::web_server::{Perimeter, Scope};
 use axum::body::Bytes;
@@ -69,7 +70,7 @@ pub async fn handle(
                 Some(a) if a.is_object() => a.clone(),
                 Some(_) => return rpc_error(id, INVALID_PARAMS, "`arguments` doit être un objet"),
             };
-            if !schema::tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) {
+            if !schema::TOOL_NAMES.contains(&name) {
                 return rpc_error(id, INVALID_PARAMS, &format!("Outil inconnu : {name}"));
             }
             rpc_ok(id, call_tool(&ctx, &perimeter, name, args).await)
@@ -142,10 +143,6 @@ fn storage_refusal(e: &StorageError) -> Value {
 /// else the only profile of the perimeter. The middleware does not check
 /// `/mcp` against the perimeter (no `{profile}` in the path): it is done here.
 fn resolve_profile(ctx: &AppCtx, perimeter: &Perimeter, asked: Option<&str>) -> Result<String, String> {
-    let allowed: Vec<String> = match &perimeter.profiles {
-        Some(ids) => ids.clone(),
-        None => ctx.store.profiles().map_err(|e| e.to_string())?.into_iter().map(|p| p.id).collect(),
-    };
     match asked.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) if !perimeter.allows(p) => Err("Profil hors de ce jeton.".into()),
         Some(p) => match ctx.store.profile_exists(p) {
@@ -153,11 +150,17 @@ fn resolve_profile(ctx: &AppCtx, perimeter: &Perimeter, asked: Option<&str>) -> 
             Ok(false) => Err(format!("Profil introuvable : « {p} ».")),
             Err(e) => Err(e.to_string()),
         },
-        None => match allowed.as_slice() {
-            [only] => Ok(only.clone()),
-            [] => Err("Aucun profil accessible avec ce jeton.".into()),
-            many => Err(format!("Plusieurs profils : donne `profile` parmi {}.", many.join(", "))),
-        },
+        None => {
+            let allowed: Vec<String> = match &perimeter.profiles {
+                Some(ids) => ids.clone(),
+                None => ctx.store.profiles().map_err(|e| e.to_string())?.into_iter().map(|p| p.id).collect(),
+            };
+            match allowed.as_slice() {
+                [only] => Ok(only.clone()),
+                [] => Err("Aucun profil accessible avec ce jeton.".into()),
+                many => Err(format!("Plusieurs profils : donne `profile` parmi {}.", many.join(", "))),
+            }
+        }
     }
 }
 
@@ -186,12 +189,60 @@ where
     F: FnOnce(ImportRequest) -> Fut,
     Fut: std::future::Future<Output = Value>,
 {
-    match serde_json::from_value::<ImportRequest>(args) {
+    match parse_request(args) {
         Ok(req) => f(req).await,
-        Err(e) => tool_refusal(format!(
-            "Arguments invalides : {e}. Champs requis : account, source, period_from, period_to (AAAA-MM-JJ), operations."
-        )),
+        Err(text) => tool_refusal(text),
     }
+}
+
+/// Small models send `null` for what they leave out: same as absent.
+fn drop_nulls(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            m.retain(|_, x| !x.is_null());
+            m.values_mut().for_each(drop_nulls);
+        }
+        Value::Array(a) => a.iter_mut().for_each(drop_nulls),
+        _ => {}
+    }
+}
+
+/// serde's complaint, in French and without its position.
+fn fr_error(e: &serde_json::Error) -> String {
+    let msg = e.to_string();
+    let msg = msg.split(" at line ").next().unwrap_or(&msg);
+    match msg.strip_prefix("missing field ") {
+        Some(field) => format!("champ {field} manquant"),
+        None => format!("valeur invalide : {msg}"),
+    }
+}
+
+/// The list `key` of the arguments, item by item, so an error says which one.
+fn parse_items<T: serde::de::DeserializeOwned>(args: &mut Value, key: &str) -> Result<Vec<T>, String> {
+    let Some(raw) = args.as_object_mut().and_then(|m| m.remove(key)) else { return Ok(vec![]) };
+    let Value::Array(items) = raw else { return Err(format!("`{key}` doit être une liste.")) };
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| serde_json::from_value::<T>(item).map_err(|e| format!("{key}[{i}] : {}", fr_error(&e))))
+        .collect()
+}
+
+fn parse_request(mut args: Value) -> Result<ImportRequest, String> {
+    drop_nulls(&mut args);
+    let operations: Vec<ImportOp> = parse_items(&mut args, "operations")?;
+    let closing_lines: Vec<ClosingLine> = parse_items(&mut args, "closing_lines")?;
+    let mut req: ImportRequest = serde_json::from_value(match args {
+        Value::Object(mut m) => {
+            m.insert("operations".into(), json!([]));
+            Value::Object(m)
+        }
+        other => other,
+    })
+    .map_err(|e| format!("Arguments invalides : {}", fr_error(&e)))?;
+    req.operations = operations;
+    req.closing_lines = closing_lines;
+    Ok(req)
 }
 
 /// Position id → ISIN: the one the ticker carries, else asked to Euronext
@@ -213,6 +264,14 @@ async fn resolve_isins(positions: &[Position]) -> HashMap<String, String> {
         }
     }
     found
+}
+
+/// `2026-11-03` -> `le 03/11/2026`; none -> `aucune`.
+fn fr_date(iso: Option<&str>) -> String {
+    match iso.and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()) {
+        Some(d) => format!("le {}", d.format("%d/%m/%Y")),
+        None => "aucune".to_string(),
+    }
 }
 
 fn today() -> chrono::NaiveDate {
@@ -259,21 +318,21 @@ async fn list_accounts(ctx: &AppCtx, profile: &str) -> Value {
     let mut text = format!("{} compte(s) du profil {profile} :", accounts.len());
     for a in &accounts {
         text.push_str(&format!(
-            "\n- {} (id {}, {}) : espèces {}, dernier point {}",
+            "\n- {} (id {}, {}) : espèces {}, dernière saisie {}",
             a["label"].as_str().unwrap_or_default(),
             a["id"].as_str().unwrap_or_default(),
             a["envelope"].as_str().unwrap_or_default(),
             imports::fmt_eur(a["cash"].as_f64().unwrap_or_default()),
-            a["last_point"].as_str().unwrap_or("aucun"),
+            fr_date(a["last_point"].as_str()),
         ));
         for l in a["lines"].as_array().into_iter().flatten() {
             text.push_str(&format!(
-                "\n    · {} (position_id {}, {}, ISIN {}) : {} parts",
+                "\n    · {} (position_id {}, {}, ISIN {}) : {} parts aujourd'hui",
                 l["label"].as_str().unwrap_or_default(),
                 l["position_id"].as_str().unwrap_or_default(),
                 l["ticker"].as_str().unwrap_or_default(),
                 l["isin"].as_str().unwrap_or("?"),
-                l["shares"],
+                l["shares"].as_f64().unwrap_or_default(),
             ));
         }
     }
@@ -300,20 +359,32 @@ async fn check(ctx: &AppCtx, profile: &str, req: ImportRequest) -> Value {
     };
     let candidates = new_line_candidates(&report, &req).await;
     let text = check_text(&report, &candidates);
-    let structured = serde_json::to_value(&report).unwrap_or(Value::Null);
+    let mut structured = serde_json::to_value(&report).unwrap_or(Value::Null);
+    if !candidates.is_empty() {
+        let by_index: serde_json::Map<String, Value> = candidates
+            .iter()
+            .map(|(i, list)| {
+                let items: Vec<Value> =
+                    list.iter().map(|c| json!({ "ticker": c.symbol, "name": c.name, "exchange": c.exchange })).collect();
+                (i.to_string(), Value::Array(items))
+            })
+            .collect();
+        structured["candidates"] = Value::Object(by_index);
+    }
     tool_result(text, structured, !report.errors.is_empty())
 }
 
 /// What the check says: the summary first (shown to the user as is), then
 /// what to fix and what to look at.
-fn check_text(report: &CheckReport, candidates: &HashMap<usize, String>) -> String {
+fn check_text(report: &CheckReport, candidates: &HashMap<usize, Vec<SearchResult>>) -> String {
     let mut text = report.summary.clone();
     if !report.errors.is_empty() {
         text.push_str("\n\nErreurs à corriger, puis rappelle check_import :");
         for e in &report.errors {
             text.push_str(&format!("\n- {}", issue_line(e.index, &e.message)));
-            if let Some(c) = e.index.and_then(|i| candidates.get(&i)) {
-                text.push_str(&format!("\n  {c}"));
+            if let Some(list) = e.index.and_then(|i| candidates.get(&i)) {
+                let names: Vec<String> = list.iter().map(|c| format!("{} ({}, {})", c.symbol, c.name, c.exchange)).collect();
+                text.push_str(&format!("\n  Candidats : {}. Reprends le bon dans `ticker`.", names.join(" ; ")));
             }
         }
     }
@@ -336,24 +407,43 @@ fn issue_line(index: Option<usize>, message: &str) -> String {
     }
 }
 
-/// For a new line the statement names by ISIN only: up to 3 tickers to pick from.
-/// Network, so best effort: no answer in 5 s, no candidates.
-async fn new_line_candidates(report: &CheckReport, req: &ImportRequest) -> HashMap<usize, String> {
-    let mut out = HashMap::new();
+/// For a new line the statement names by ISIN only: up to 3 tickers to pick
+/// from, by operation index. Network, so best effort: one search per ISIN, all
+/// in parallel, 15 s in all; no answer, no candidates.
+async fn new_line_candidates(report: &CheckReport, req: &ImportRequest) -> HashMap<usize, Vec<SearchResult>> {
+    let mut wanted: Vec<(usize, String)> = Vec::new();
     for e in &report.errors {
         let Some(i) = e.index else { continue };
         let Some(isin) = req.operations.get(i).and_then(|o| o.isin.as_deref()) else { continue };
-        if !e.message.contains("donner le ticker") {
-            continue;
+        if e.message.contains(imports::NEEDS_TICKER) {
+            wanted.push((i, isin.to_string()));
         }
-        let found = tokio::time::timeout(Duration::from_secs(5), crate::quotes::search_ticker(isin)).await.unwrap_or_default();
-        if found.is_empty() {
-            continue;
-        }
-        let list: Vec<String> = found.iter().take(3).map(|c| format!("{} ({}, {})", c.symbol, c.name, c.exchange)).collect();
-        out.insert(i, format!("Candidats pour {isin} : {}. Reprends le bon dans `ticker`.", list.join(" ; ")));
     }
-    out
+    let mut isins: Vec<&String> = wanted.iter().map(|w| &w.1).collect();
+    isins.sort();
+    isins.dedup();
+    let mut tasks = tokio::task::JoinSet::new();
+    for isin in isins {
+        let isin = isin.clone();
+        tasks.spawn(async move {
+            let found = crate::quotes::search_ticker(&isin).await;
+            (isin, found)
+        });
+    }
+    let mut found: HashMap<String, Vec<SearchResult>> = HashMap::new();
+    let _ = tokio::time::timeout(Duration::from_secs(15), async {
+        while let Some(done) = tasks.join_next().await {
+            if let Ok((isin, list)) = done {
+                found.insert(isin, list.into_iter().take(3).collect());
+            }
+        }
+    })
+    .await;
+    tasks.abort_all();
+    wanted
+        .into_iter()
+        .filter_map(|(i, isin)| found.get(&isin).filter(|l| !l.is_empty()).map(|l| (i, l.clone())))
+        .collect()
 }
 
 async fn save(ctx: &AppCtx, profile: &str, req: ImportRequest) -> Value {
@@ -730,5 +820,77 @@ mod tests {
         let token = f.agent_for("eva");
         let v = rpc(&f.router(), &token, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).await;
         assert_eq!(v["result"]["serverInfo"]["name"], "scrat");
+    }
+
+    #[tokio::test]
+    async fn argument_errors_name_the_operation() {
+        let f = fixture("mcp-args");
+        let router = f.router();
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["operations"] = json!([
+            {"date": "2026-11-05", "kind": "deposit", "amount": 100.0},
+            {"date": "2026-11-06", "amount": 5.0}
+        ]);
+        let r = call(&router, "owner-token", "check_import", args).await;
+        assert_eq!(r["isError"], true);
+        assert_eq!(r["content"][0]["text"], "operations[1] : champ `kind` manquant");
+        // null for a left-out field is the same as absent.
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["opening_cash"] = Value::Null;
+        args["operations"][0]["isin"] = Value::Null;
+        let r = call(&router, "owner-token", "check_import", args).await;
+        assert_eq!(r["isError"], false, "{r}");
+    }
+
+    #[tokio::test]
+    async fn undo_of_another_profiles_import_is_refused() {
+        let f = fixture("mcp-undo-other");
+        let router = f.router();
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        let saved = call(&router, "owner-token", "save_import", args).await;
+        let id = saved["structuredContent"]["import_id"].as_str().unwrap().to_string();
+        let eva = f.agent_for("eva");
+        let r = call(&router, &eva, "undo_import", json!({"import_id": id})).await;
+        assert_eq!(r["isError"], true);
+        let r = call(&router, &eva, "undo_import", json!({"profile": "regis", "import_id": id})).await;
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("Profil hors de ce jeton"));
+        assert!(f.ctx.store.load_data("regis").unwrap().imports[0].undone_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn household_perimeter_must_name_its_profile() {
+        let f = fixture("mcp-household");
+        ops::add_profile(&*f.ctx.store, Profile { id: "bianca".into(), name: "bianca".into(), color: "#000".into(), birth_year: None }).unwrap();
+        let decl = |p: &str| crate::storage::Declarant { profile_id: p.into(), taxable_income: 1.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() };
+        ops::set_household(&*f.ctx.store, crate::storage::Household {
+            id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
+            mutualize_ceilings: false, modified_at: chrono::Utc::now(), ..Default::default()
+        }).unwrap();
+        let token = ops::add_share(
+            &*f.ctx.store, "Agent".into(), None,
+            crate::storage::ShareTarget::Household("f".into()), crate::storage::ShareKind::Agent,
+        ).unwrap().token;
+        let router = f.router();
+        let r = call(&router, &token, "list_accounts", json!({})).await;
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("Plusieurs profils"));
+        let r = call(&router, &token, "list_accounts", json!({"profile": "bianca"})).await;
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("Profil hors de ce jeton"));
+        let r = call(&router, &token, "list_accounts", json!({"profile": "eva"})).await;
+        assert_eq!(r["isError"], false, "{r}");
+    }
+
+    #[tokio::test]
+    async fn list_accounts_text_says_last_entry_and_shares_today() {
+        let f = fixture("mcp-accounts-text");
+        let r = call(&f.router(), "owner-token", "list_accounts", json!({"profile": "regis"})).await;
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("dernière saisie le 31/01/2026"), "{text}");
+        assert!(text.contains("10 parts aujourd'hui"), "{text}");
     }
 }

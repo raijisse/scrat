@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 pub const SERVER_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 pub const DEFAULT_VERSION: &str = "2025-06-18";
 
+pub const TOOL_NAMES: [&str; 5] = ["list_accounts", "check_import", "save_import", "undo_import", "list_imports"];
+
 pub const PROMPT_NAME: &str = "import-statement";
 
 /// Rules of an import, one sentence each.
@@ -17,7 +19,7 @@ const RULES: &str = "\
 2. Recopie les chiffres sans les calculer.\n\
 3. Une opération par ligne du relevé.\n\
 4. Date d'opération, pas date de valeur.\n\
-5. Mets dans `amount` le montant débité ou crédité ; n'invente ni cours ni frais absents du relevé.\n\
+5. Mets dans `amount` le montant débité ou crédité ; n'invente rien d'absent du relevé : ni cours, ni frais, ni parts détenues.\n\
 6. Sans ISIN, choisis la ligne (`position_id`) par son nom dans `list_accounts`.\n\
 7. Solde de départ dans `opening_cash`, nouveau solde dans `closing_cash`.\n\
 8. Choisis le compte avec `list_accounts` ; demande à l'utilisateur en cas de doute.\n\
@@ -65,7 +67,7 @@ fn import_schema() -> Value {
             "operations": {"type": "array", "description": "Une opération par ligne du relevé.", "items": operation_schema()},
             "opening_cash": {"type": "number", "description": "Solde espèces de départ du relevé."},
             "closing_cash": {"type": "number", "description": "Nouveau solde espèces du relevé."},
-            "closing_lines": {"type": "array", "description": "Parts détenues en fin de période, par ligne.",
+            "closing_lines": {"type": "array", "description": "Parts détenues en fin de période, seulement si le relevé les liste. Relevé d'espèces sans liste de titres : omets ce champ.",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -92,7 +94,7 @@ pub fn tools() -> Value {
         {
             "name": "list_accounts",
             "title": "Comptes",
-            "description": "Liste les comptes du profil (id, libellé, enveloppe, espèces, date du dernier point) et leurs lignes (position_id, ticker, libellé, ISIN, parts). À appeler en premier pour choisir le compte et les lignes.",
+            "description": "Liste les comptes du profil (id, libellé, enveloppe, espèces, date de la dernière saisie) et leurs lignes (position_id, ticker, libellé, ISIN, parts). À appeler en premier pour choisir le compte et les lignes.",
             "inputSchema": profile_only_schema(),
             "annotations": {"readOnlyHint": true}
         },

@@ -550,7 +550,7 @@ pub(crate) fn plan_import(
                         }
                         None => err!(
                             Some(i),
-                            "Ligne inconnue dans le compte : donner le ticker pour la créer, ou position_id.".into(),
+                            format!("Ligne inconnue dans le compte : {NEEDS_TICKER} pour la créer, ou position_id."),
                         ),
                     }
                 } else {
@@ -1165,7 +1165,7 @@ fn run(
     if errors.is_empty() && record.is_empty() {
         tail.push("Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.".into());
     }
-    let summary = summary(uow.data(profile)?, req, &verdicts, &before_of, &record.confirmed, &tail);
+    let summary = summary(uow.data(profile)?, req, &isins_after, &verdicts, &before_of, &record.confirmed, &tail);
     record.summary = summary.clone();
     let mut warnings = plan_warnings;
     warnings.extend(recon.warnings);
@@ -1200,6 +1200,13 @@ impl Reconciled {
     }
 }
 
+/// Said at the end of a share gap: what to do about it.
+pub(crate) const SHARES_HINT: &str =
+    "V\u{e9}rifie ces parts sur le relev\u{e9} ; s'il ne liste pas les titres d\u{e9}tenus, retire closing_lines.";
+
+/// Marker of the error for a new line the statement names without a ticker.
+pub(crate) const NEEDS_TICKER: &str = "donner le ticker";
+
 /// The state after the import against the statement's end of period: cash
 /// on the evening of `period_to` (or, with `opening_cash`, the period's
 /// change: an older gap does not block a right statement), and the shares
@@ -1224,12 +1231,13 @@ fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String
         (Some(close), Some(open)) => {
             let span = format!("Mouvements d'esp\u{e8}ces du {} au {}", fmt_day(from), fmt_day(to));
             let (theirs, ours) = (close - open, end - start);
-            if (theirs - ours).abs() > EPS_AMOUNT {
-                r.gap(format!("{span} : {} au relev\u{e9}, {} dans Scrat", fmt_signed(theirs), fmt_signed(ours)), point);
-            } else if earlier_gap.is_some() {
-                r.lines.push(format!("{span} : {} = relev\u{e9} \u{2713}", fmt_signed(theirs)));
-            } else {
+            let closes = (end - close).abs() <= EPS_AMOUNT;
+            if closes {
                 r.lines.push(format!("Esp\u{e8}ces au {} : {} = relev\u{e9} \u{2713}", fmt_day(to), fmt_eur(close)));
+            } else if (theirs - ours).abs() > EPS_AMOUNT {
+                r.gap(format!("{span} : {} au relev\u{e9}, {} dans Scrat", fmt_signed(theirs), fmt_signed(ours)), point);
+            } else {
+                r.lines.push(format!("{span} : {} = relev\u{e9} \u{2713}", fmt_signed(theirs)));
             }
         }
         (Some(close), None) => {
@@ -1260,7 +1268,7 @@ fn reconcile(data: &AppData, req: &ImportRequest, isins: &HashMap<String, String
         let recount = line.and_then(|p| recount_in(data, &account.id, &p.id, from, to));
         r.gap(
             format!(
-                "{} au {} : {} parts au relev\u{e9}, {} dans Scrat",
+                "{} au {} : {} parts au relev\u{e9}, {} dans Scrat. {SHARES_HINT}",
                 name.unwrap_or_default(), fmt_day(to), fmt_shares(c.shares), fmt_shares(ours)
             ),
             recount,
@@ -1335,11 +1343,26 @@ fn line_label(data: &AppData, position_id: Option<&str>, new_line: Option<&NewLi
 
 /// A statement line as the summary shows it: what (`Achat 5 × Amundi…`,
 /// `Frais`) and its signed cash amount. `op`: the operation it becomes.
-fn describe_line(data: &AppData, src: &ImportOp, op: Option<&Op>) -> (String, f64) {
+fn describe_line(data: &AppData, account: &str, isins: &HashMap<String, String>, src: &ImportOp, op: Option<&Op>) -> (String, f64) {
+    // The line the statement names, as Scrat knows it (the model's own label is a guess).
+    let held = || {
+        data.positions
+            .iter()
+            .filter(|p| p.account_id == account)
+            .find(|p| {
+                nz(&src.position_id).is_some_and(|id| id == p.id)
+                    || nz(&src.ticker).is_some_and(|t| t.eq_ignore_ascii_case(&p.ticker))
+                    || nz(&src.isin).is_some_and(|i| isins.get(&p.id).map(String::as_str) == Some(i))
+            })
+        .map(|p| p.label.clone())
+        .filter(|l| !l.trim().is_empty())
+    };
     let label = match op {
         Some(Op::Buy { position_id, new_line, .. }) => line_label(data, position_id.as_deref(), new_line.as_ref()),
         Some(Op::Sell { position_id, .. }) => line_label(data, Some(position_id), None),
-        _ => [&src.label, &src.ticker, &src.isin, &src.position_id].into_iter().find_map(nz).unwrap_or("").to_string(),
+        _ => held().unwrap_or_else(|| {
+            [&src.label, &src.ticker, &src.isin, &src.position_id].into_iter().find_map(nz).unwrap_or("").to_string()
+        }),
     };
     let what = match src.kind {
         ImportKind::Deposit => "Versement".to_string(),
@@ -1393,6 +1416,7 @@ fn dated_rows(rows: &[(NaiveDate, String, f64)]) -> Vec<String> {
 fn summary(
     data: &AppData,
     req: &ImportRequest,
+    isins: &HashMap<String, String>,
     verdicts: &[Verdict],
     before_of: &HashMap<String, Op>,
     confirmed: &[ConfirmedOccurrence],
@@ -1406,7 +1430,7 @@ fn summary(
             .filter(|v| v.status == status)
             .map(|v| {
                 let src = &req.operations[v.index];
-                let (what, amount) = describe_line(data, src, v.op.as_ref());
+                let (what, amount) = describe_line(data, &req.account, isins, src, v.op.as_ref());
                 (src.date, v.index, what, amount)
             })
             .collect();
@@ -2319,9 +2343,9 @@ mod store_tests {
         let req = closing(statement(), 228.81, 21.0);
         let r = check(s, &req);
         let cash_gap = "Esp\u{e8}ces au 30/11 : 228,81 \u{20ac} au relev\u{e9}, 226,82 \u{20ac} dans Scrat";
-        let shares_gap = "Amundi MSCI World au 30/11 : 21 parts au relev\u{e9}, 20 dans Scrat";
-        assert_eq!(r.errors, vec![issue(cash_gap), issue(shares_gap)]);
-        assert!(r.summary.contains(cash_gap) && r.summary.contains(shares_gap), "{}", r.summary);
+        let shares_gap = format!("Amundi MSCI World au 30/11 : 21 parts au relev\u{e9}, 20 dans Scrat. {SHARES_HINT}");
+        assert_eq!(r.errors, vec![issue(cash_gap), issue(&shares_gap)]);
+        assert!(r.summary.contains(cash_gap) && r.summary.contains(&shares_gap), "{}", r.summary);
         match save(s, &req) {
             Err(StorageError::Invalid(m)) => assert_eq!(m, cash_gap),
             other => panic!("refusal expected: {other:?}"),
@@ -2366,6 +2390,46 @@ mod store_tests {
         let gap = "Mouvements d'esp\u{e8}ces du 01/10 au 31/10 : +98,01 \u{20ac} au relev\u{e9}, +48,01 \u{20ac} dans Scrat";
         assert_eq!(r.errors, vec![issue(gap)]);
         assert!(matches!(save(s, &req), Err(StorageError::Invalid(m)) if m == gap));
+    }
+
+    fn closing_cash_right_with_a_different_opening_is_a_tick(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![deposit(d(9, 15), 200.0)]); // 700,00 EUR on 30/09
+        // Typed in October, not on the statement: Scrat ends where the statement does, from another start.
+        enter(s, vec![deposit(d(10, 5), 19.92)]);
+        let req = ImportRequest {
+            period_from: d(10, 1),
+            period_to: d(10, 31),
+            opening_cash: Some(719.92),
+            closing_cash: Some(817.93),
+            ..request(vec![cash(ImportKind::Deposit, d(10, 10), 100.0), cash(ImportKind::Fee, d(10, 20), -1.99)])
+        };
+        let r = check(s, &req);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let earlier = "Esp\u{e8}ces au 30/09 : 719,92 \u{20ac} au relev\u{e9}, 700,00 \u{20ac} dans Scrat : \u{e9}cart ant\u{e9}rieur au relev\u{e9}";
+        assert!(r.warnings.contains(&issue(earlier)), "{:?}", r.warnings);
+        assert!(r.summary.contains("Esp\u{e8}ces au 31/10 : 817,93 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        assert!(!r.summary.contains("Mouvements d'esp"), "{}", r.summary);
+    }
+
+    fn before_line_is_named_by_the_resolved_line(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        edit(s, |data| data.entries.push(typed_balance("e1", d(11, 3), 650.0)));
+        let guess = ImportOp { label: Some("ACHAT COMPTANT".into()), ..trade(ImportKind::Buy, d(11, 2), 5.0, 48.0, 0.0) };
+        let r = check(s, &request(vec![guess]));
+        assert_eq!(statuses(&r), [Status::Before]);
+        assert!(r.summary.contains(&format!("Achat 5 \u{d7} {LINE}")), "{}", r.summary);
+        assert!(!r.summary.contains("ACHAT COMPTANT"), "{}", r.summary);
+    }
+
+    fn new_line_without_ticker_carries_the_marker(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let other = ImportOp { isin: Some("FR0000120271".into()), ..trade(ImportKind::Buy, d(11, 6), 5.0, 48.0, 0.0) };
+        let r = check(s, &request(vec![other]));
+        assert!(r.errors.iter().any(|e| e.message.contains(NEEDS_TICKER)), "{:?}", r.errors);
     }
 
     fn before_lines_are_listed_not_applied(h: &dyn Harness) {
@@ -3193,6 +3257,9 @@ mod store_tests {
         reconciliation_without_point_blocks,
         reconciliation_with_point_warns,
         opening_gap_warns_and_period_change_decides,
+        closing_cash_right_with_a_different_opening_is_a_tick,
+        before_line_is_named_by_the_resolved_line,
+        new_line_without_ticker_carries_the_marker,
         before_lines_are_listed_not_applied,
         import_confirms_matching_dca_occurrence,
         save_twice_is_idempotent,
