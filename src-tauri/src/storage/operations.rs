@@ -587,7 +587,7 @@ fn check_coverage(data: &AppData, account_id: &str, date: NaiveDate, today: Naiv
 
 /// Parts de la ligne au jour `date` avant l'opération (une ligne sans
 /// historique : son total).
-fn shares_base(p: &Position, date: NaiveDate) -> f64 {
+pub(crate) fn shares_base(p: &Position, date: NaiveDate) -> f64 {
     if p.shares_history.is_empty() {
         p.shares
     } else {
