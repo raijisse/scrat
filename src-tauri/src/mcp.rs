@@ -477,7 +477,8 @@ async fn save(ctx: &AppCtx, profile: &str, req: ImportRequest) -> Value {
     let status = match (&saved.import_id, saved.already) {
         (Some(id), true) => format!("Déjà enregistré (import {id}) : rien n'est écrit en double."),
         (Some(id), false) => format!("Enregistré (import {id})."),
-        (None, _) => "Rien à écrire : tout est déjà juste.".to_string(),
+        (None, _) if saved.report.all_right() => "Rien à écrire : tout est déjà juste.".to_string(),
+        (None, _) => "Rien à écrire.".to_string(),
     };
     let text = format!("{}\n\n{status}", saved.report.summary);
     tool_result(text, serde_json::to_value(&saved).unwrap_or(Value::Null), false)
@@ -893,6 +894,20 @@ mod tests {
         args["operations"][0]["isin"] = Value::Null;
         let r = call(&router, "owner-token", "check_import", args).await;
         assert_eq!(r["isError"], false, "{r}");
+    }
+
+    #[tokio::test]
+    async fn nothing_to_write_with_a_warning_is_not_all_right() {
+        let f = fixture("mcp-nothing");
+        let mut args = statement();
+        args["profile"] = json!("regis");
+        args["operations"] = json!([]);
+        args.as_object_mut().unwrap().remove("closing_cash");
+        args.as_object_mut().unwrap().remove("closing_lines");
+        let r = call(&f.router(), "owner-token", "save_import", args).await;
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.ends_with("\n\nRien à écrire."), "{text}");
+        assert!(!text.contains("tout est déjà juste"), "{text}");
     }
 
     #[tokio::test]

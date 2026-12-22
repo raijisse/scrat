@@ -671,8 +671,9 @@ pub(crate) fn plan_import(
     let line_of = |i: usize| lines.iter().find(|l| l.i == i);
 
     // 3b. A point's contribution no single line matched: the statement's
-    // deposits less withdrawals since the point before it are in it. They
-    // add up: already right. They don't: not imported, and said.
+    // deposits less withdrawals since the point before it are in it, never
+    // imported. A window the statement shows whole is added up: equal,
+    // already right; different, said. Shown in part, it can't be.
     let points = super::operations::statement_days(data, &req.account);
     for (id, day, contribution) in paid_in_points(data, &req.account) {
         let matched = slots.iter().zip(&used).any(|(sl, &u)| {
@@ -695,16 +696,19 @@ pub(crate) fn plan_import(
         if inside.is_empty() {
             continue;
         }
+        let point = day.format("%d/%m/%Y");
+        let whole = prev.and_then(|p| p.succ_opt()).is_some_and(|first| first >= req.period_from) && day <= req.period_to;
         let sum: f64 = inside
             .iter()
             .filter_map(|&k| line_of(verdicts[k].index))
             .map(|l| cash_effect(l.src, l.total))
             .sum();
-        let reason = if (sum - contribution).abs() <= EPS_AMOUNT {
+        let reason = if !whole {
+            Some(format!("compris dans le point du {point}"))
+        } else if (sum - contribution).abs() <= EPS_AMOUNT {
             None
         } else {
             let said = format!("vers\u{e9} {} \u{2260} relev\u{e9} {}", fmt_eur(contribution), fmt_eur(sum));
-            let point = day.format("%d/%m/%Y");
             warnings.push(Issue { index: None, message: format!("point du {point} : {said}") });
             Some(format!("dans le point du {point} ({said})"))
         };
@@ -922,7 +926,17 @@ impl ImportRecord {
     }
 }
 
+/// Nothing to say beyond the lines: no warning, no line left out.
+fn all_right(verdicts: &[Verdict], warnings: &[Issue]) -> bool {
+    warnings.is_empty() && !verdicts.iter().any(|v| matches!(v.status, Status::Before | Status::Counted))
+}
+
 impl CheckReport {
+    /// No warning and no line left out (before tracking, or in a point).
+    pub(crate) fn all_right(&self) -> bool {
+        all_right(&self.verdicts, &self.warnings)
+    }
+
     /// What a saved import says of itself (`save_import` replayed).
     fn of_record(r: &ImportRecord) -> Self {
         CheckReport {
@@ -1241,13 +1255,17 @@ fn run(
         tail.push("\u{c0} v\u{e9}rifier".into());
         tail.extend(plan_warnings.iter().map(|w| format!("  {}", w.message)));
     }
+    let mut warnings = plan_warnings;
+    warnings.extend(recon.warnings);
     if errors.is_empty() && record.is_empty() {
-        tail.push("Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.".into());
+        tail.push(if all_right(&verdicts, &warnings) {
+            "Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.".into()
+        } else {
+            "Rien \u{e0} enregistrer.".into()
+        });
     }
     let summary = summary(uow.data(profile)?, req, &isins_after, &verdicts, &before_of, &record.confirmed, &tail);
     record.summary = summary.clone();
-    let mut warnings = plan_warnings;
-    warnings.extend(recon.warnings);
     let report = CheckReport { verdicts, errors, warnings, unmatched, dca: record.confirmed.clone(), summary, key };
     Ok((report, record))
 }
@@ -2031,6 +2049,11 @@ mod tests {
     #[test]
     fn deposits_less_withdrawals_making_up_a_releve_contribution_are_correct() {
         let mut data = data();
+        // The point before: 31/10, so the point's window lies inside the period.
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d(10, 31), contribution: 0.0,
+            balance: 1000.0, deductible: false, modified_at: epoch(), operation_id: None,
+        });
         let id = enter(&mut data, Op::Releve {
             account_id: "pea".into(), date: d(11, 27), balance: 900.0, contribution: 1000.0,
             deductible: false, positions: vec![],
@@ -2822,6 +2845,7 @@ mod store_tests {
         assert_eq!(statuses(&checked), [Status::Correct, Status::Correct]);
         let done = "Rien \u{e0} enregistrer : tout est d\u{e9}j\u{e0} juste.";
         assert!(checked.summary.ends_with(&format!("\n{done}")), "{}", checked.summary);
+        assert!(checked.all_right());
         let saved = save(s, &req).unwrap();
         assert_eq!((saved.import_id.as_deref(), saved.already), (None, false));
         assert!(saved.report.errors.is_empty(), "{:?}", saved.report.errors);
@@ -3448,9 +3472,13 @@ mod store_tests {
         assert_eq!(r.verdicts[0].reason.as_deref(), Some("d\u{e9}j\u{e0} compt\u{e9} par le point du 01/12/2026"));
     }
 
-    /// A point on 27/11 at 1 500, with 1 000 paid in since the one before (31/01).
-    fn paid_in_point(s: &dyn Store) -> String {
+    /// A point on 27/11 at 1 500, with 1 000 paid in since the one before:
+    /// 31/10 (`inside`: its window lies in November), else 31/01.
+    fn paid_in_point(s: &dyn Store, inside: bool) -> String {
         setup(s);
+        if inside {
+            enter(s, vec![correction(d(10, 31), 500.0)]);
+        }
         let point = enter(s, vec![releve(d(11, 27), 1500.0, 1000.0, &[])]);
         assert_eq!(total_deposits(s), 1500.0);
         point[0].id.clone()
@@ -3458,7 +3486,7 @@ mod store_tests {
 
     fn deposits_making_up_a_points_contribution_are_already_right(h: &dyn Harness) {
         let s = h.store();
-        let point = paid_in_point(s);
+        let point = paid_in_point(s, true);
         let req = request(vec![cash(ImportKind::Deposit, d(11, 5), 600.0), cash(ImportKind::Deposit, d(11, 12), 400.0)]);
         let r = check(s, &req);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
@@ -3473,9 +3501,52 @@ mod store_tests {
         assert_eq!(total_deposits(s), 1500.0, "versé unchanged");
     }
 
+    fn deposits_in_a_point_the_statement_shows_in_part_are_covered(h: &dyn Harness) {
+        let s = h.store();
+        // The point's window starts on 01/02: November shows only part of it.
+        paid_in_point(s, false);
+        let req = request(vec![cash(ImportKind::Deposit, d(11, 5), 600.0), cash(ImportKind::Deposit, d(11, 12), 300.0)]);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(statuses(&r), [Status::Counted, Status::Counted]);
+        let reason = "compris dans le point du 27/11/2026";
+        assert!(r.verdicts.iter().all(|v| v.reason.as_deref() == Some(reason) && v.op.is_none()), "{:?}", r.verdicts);
+        assert!(!r.warnings.iter().any(|w| w.message.contains("point du")), "no warning: {:?}", r.warnings);
+        let lines = squeezed(&r.summary);
+        assert!(lines.contains(&"Non import\u{e9}es : 2 op\u{e9}rations".to_string()), "{}", r.summary);
+        assert!(lines.contains(&format!("12/11 Versement +300,00 \u{20ac} {reason}")), "{}", r.summary);
+        assert!(r.summary.ends_with("\nRien \u{e0} enregistrer."), "{}", r.summary);
+        let before = h.fingerprint();
+        assert_eq!(save(s, &req).unwrap().import_id, None, "nothing to write");
+        assert_eq!(h.fingerprint(), before, "nothing written");
+        assert_eq!(total_deposits(s), 1500.0);
+        // A window that ends after the period: covered too.
+        let h2 = JsonHarness::new("covered_end");
+        paid_in_point(h2.store(), true);
+        let mut early = request(vec![cash(ImportKind::Deposit, d(11, 5), 600.0)]);
+        early.period_to = d(11, 20);
+        let r = check(h2.store(), &early);
+        assert_eq!(statuses(&r), [Status::Counted]);
+        assert_eq!(r.verdicts[0].reason.as_deref(), Some(reason));
+        assert!(!r.warnings.iter().any(|w| w.message.contains("point du")), "{:?}", r.warnings);
+    }
+
+    fn nothing_to_save_with_lines_left_out_ends_neutral(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        edit(s, |data| data.entries.push(typed_balance("e1", d(11, 3), 650.0)));
+        let req = closing(request(vec![cash(ImportKind::Deposit, d(11, 1), 100.0)]), 650.0, 10.0);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert_eq!(statuses(&r), [Status::Before]);
+        assert!(r.summary.ends_with("\nRien \u{e0} enregistrer."), "{}", r.summary);
+        assert!(!r.summary.contains("tout est d\u{e9}j\u{e0} juste"), "{}", r.summary);
+        assert!(!r.all_right());
+    }
+
     fn deposits_not_making_up_a_points_contribution_are_not_imported(h: &dyn Harness) {
         let s = h.store();
-        paid_in_point(s);
+        paid_in_point(s, true);
         let req = request(vec![
             cash(ImportKind::Deposit, d(11, 5), 600.0),
             cash(ImportKind::Deposit, d(11, 12), 300.0),
@@ -3578,5 +3649,7 @@ mod store_tests {
         buy_before_a_line_fix_is_counted,
         deposits_making_up_a_points_contribution_are_already_right,
         deposits_not_making_up_a_points_contribution_are_not_imported,
+        deposits_in_a_point_the_statement_shows_in_part_are_covered,
+        nothing_to_save_with_lines_left_out_ends_neutral,
     );
 }
