@@ -339,21 +339,28 @@ struct Slot {
     shares: Option<f64>,
     /// Cash amount (cash slots; for a reinvested buy, the dividend amount).
     amount: f64,
+    /// A point's contribution: the days it covers, after the point before
+    /// (if any) up to its own. A line outside never matches it.
+    covers: Option<(Option<NaiveDate>, NaiveDate)>,
 }
 
-/// Primary slots first (they win ties), then embedded ones.
-fn slots_of(data: &AppData, existing: &[Existing]) -> Vec<Slot> {
+/// Primary slots first (they win ties), then embedded ones. `points`: the
+/// account's balance point days, ascending.
+fn slots_of(data: &AppData, existing: &[Existing], points: &[NaiveDate]) -> Vec<Slot> {
     let mut primary = Vec::new();
     let mut embedded = Vec::new();
     for (k, e) in existing.iter().enumerate() {
         let cash = |kind, amount: f64, emb: bool| Slot {
-            owner: k, embedded: emb, kind, date: e.date, position: None, ticker: None, shares: None, amount,
+            owner: k, embedded: emb, kind, date: e.date, position: None, ticker: None, shares: None, amount, covers: None,
         };
         match &e.op {
             Op::Deposit { amount, .. } => primary.push(cash(ImportKind::Deposit, amount.abs(), false)),
             Op::Withdrawal { amount, .. } => primary.push(cash(ImportKind::Withdrawal, amount.abs(), false)),
             Op::Fee { amount, .. } => primary.push(cash(ImportKind::Fee, amount.abs(), false)),
-            Op::Releve { contribution, .. } => embedded.push(cash(ImportKind::Deposit, contribution.abs(), true)),
+            Op::Releve { contribution, .. } => {
+                let prev = points.iter().copied().filter(|p| *p < e.date).max();
+                embedded.push(Slot { covers: Some((prev, e.date)), ..cash(ImportKind::Deposit, contribution.abs(), true) });
+            }
             Op::Dividend { amount, reinvest, .. } => {
                 primary.push(cash(ImportKind::Dividend, amount.abs(), false));
                 if let Some(r) = reinvest {
@@ -361,7 +368,7 @@ fn slots_of(data: &AppData, existing: &[Existing]) -> Vec<Slot> {
                     embedded.push(Slot {
                         owner: k, embedded: true, kind: ImportKind::Buy, date: e.date,
                         position: Some(r.position_id.clone()), ticker,
-                        shares: (r.price > 0.0).then(|| amount.abs() / r.price), amount: amount.abs(),
+                        shares: (r.price > 0.0).then(|| amount.abs() / r.price), amount: amount.abs(), covers: None,
                     });
                 }
             }
@@ -371,7 +378,7 @@ fn slots_of(data: &AppData, existing: &[Existing]) -> Vec<Slot> {
             Op::Buy { shares, deposit, .. } => {
                 primary.push(Slot {
                     owner: k, embedded: false, kind: ImportKind::Buy, date: e.date,
-                    position: e.position.clone(), ticker: e.ticker.clone(), shares: Some(*shares), amount: 0.0,
+                    position: e.position.clone(), ticker: e.ticker.clone(), shares: Some(*shares), amount: 0.0, covers: None,
                 });
                 if *deposit > 0.0 {
                     embedded.push(cash(ImportKind::Deposit, *deposit, true));
@@ -379,7 +386,7 @@ fn slots_of(data: &AppData, existing: &[Existing]) -> Vec<Slot> {
             }
             Op::Sell { shares, .. } => primary.push(Slot {
                 owner: k, embedded: false, kind: ImportKind::Sell, date: e.date,
-                position: e.position.clone(), ticker: e.ticker.clone(), shares: Some(*shares), amount: 0.0,
+                position: e.position.clone(), ticker: e.ticker.clone(), shares: Some(*shares), amount: 0.0, covers: None,
             }),
             _ => {}
         }
@@ -601,7 +608,8 @@ pub(crate) fn plan_import(
 
     // 3. Matching, on slots taken from the entered operations.
     let existing = existing_ops(data, &req.account);
-    let slots = slots_of(data, &existing);
+    let points = super::operations::statement_days(data, &req.account);
+    let slots = slots_of(data, &existing, &points);
     let lo = req.period_from - chrono::Duration::days(WINDOW_DAYS);
     let hi = req.period_to + chrono::Duration::days(WINDOW_DAYS);
     let mut used = vec![false; slots.len()];
@@ -623,6 +631,12 @@ pub(crate) fn plan_import(
             let gap = (sl.date - l.src.date).num_days().abs();
             if gap > WINDOW_DAYS {
                 continue;
+            }
+            // A point can't hold a movement made after it, nor one an earlier point holds.
+            if let Some((prev, day)) = sl.covers {
+                if l.src.date > day || prev.is_some_and(|p| l.src.date <= p) {
+                    continue;
+                }
             }
             let same = if is_securities(kind) {
                 let same_line = match &l.target {
@@ -676,7 +690,6 @@ pub(crate) fn plan_import(
     // matched to its contribution, if any. A window the statement shows
     // whole is added up: equal, already right; different, said. Shown in
     // part, it can't be. A lone match stays a match.
-    let points = super::operations::statement_days(data, &req.account);
     for (id, day, contribution) in paid_in_points(data, &req.account) {
         let prev = points.iter().copied().filter(|p| *p < day).max();
         let others: Vec<usize> = (0..verdicts.len())
@@ -729,7 +742,7 @@ pub(crate) fn plan_import(
     // 3c. A buy or sale on a line a point recounted on or after its day is
     // in that count: applying it would count its shares twice. A line
     // correction sets the shares without the cash: it can't hold the
-    // movement, which must be entered first.
+    // movement; removing it is the only safe way.
     for v in verdicts.iter_mut().filter(|v| v.status == Status::Add) {
         let Some(l) = line_of(v.index) else { continue };
         let Target::Position(pid) = &l.target else { continue };
@@ -739,15 +752,16 @@ pub(crate) fn plan_import(
         let Some(recount) = first_recount(data, &req.account, pid, l.src.date) else { continue };
         if recount.fix {
             let label = data.positions.iter().find(|p| &p.id == pid).map(|p| p.label.as_str()).unwrap_or(pid);
-            let (what, it, enter) = match l.src.kind {
-                ImportKind::Buy => ("Achat", "cet achat", "l'achat"),
-                _ => ("Vente", "cette vente", "la vente"),
+            // Entered by hand, the movement would count twice: the engine does not replay the fix.
+            let (what, it) = match l.src.kind {
+                ImportKind::Buy => ("Achat", "cet achat"),
+                _ => ("Vente", "cette vente"),
             };
             err!(
                 Some(l.i),
                 format!(
                     "{what} {} \u{d7} {label} du {} : parts corrig\u{e9}es le {} apr\u{e8}s {it}. \
-                     Saisis {enter} \u{e0} la main ou supprime la correction, puis relance.",
+                     Supprime la correction, puis relance.",
                     fmt_shares(l.shares), l.src.date.format("%d/%m/%Y"), recount.date.format("%d/%m/%Y")
                 ),
             );
@@ -3561,7 +3575,7 @@ mod store_tests {
         enter(s, vec![Op::PositionFix { position_id: "cw8".into(), shares: 15.0, avg_cost: 400.0, asset_class: None }]);
         let before = h.fingerprint();
         let message = "Achat 5 \u{d7} Amundi MSCI World du 20/11/2026 : parts corrig\u{e9}es le 01/12/2026 apr\u{e8}s cet achat. \
-                       Saisis l'achat \u{e0} la main ou supprime la correction, puis relance.";
+                       Supprime la correction, puis relance.";
         let bare = request(vec![cash(ImportKind::Deposit, d(11, 3), 1000.0), trade(ImportKind::Buy, d(11, 20), 5.0, 50.0, 0.0)]);
         for req in [bare.clone(), closing(bare, 1250.0, 15.0)] {
             let r = check(s, &req);
@@ -3571,7 +3585,7 @@ mod store_tests {
         }
         let r = check(s, &request(vec![trade(ImportKind::Sell, d(11, 20), 3.0, 50.0, 0.0)]));
         let sale = "Vente 3 \u{d7} Amundi MSCI World du 20/11/2026 : parts corrig\u{e9}es le 01/12/2026 apr\u{e8}s cette vente. \
-                    Saisis la vente \u{e0} la main ou supprime la correction, puis relance.";
+                    Supprime la correction, puis relance.";
         assert_eq!(r.errors, vec![Issue { index: Some(0), message: sale.into() }]);
     }
 
@@ -3641,6 +3655,46 @@ mod store_tests {
         assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
         assert!(r.summary.contains("\nEsp\u{e8}ces au 25/11 : 1 250,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
         assert!(r.summary.contains("\nParts au 25/11 : 1 ligne = relev\u{e9} \u{2713}"), "{}", r.summary);
+    }
+
+    fn deposit_after_a_point_is_not_its_contribution(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        enter(s, vec![releve(d(11, 10), 1500.0, 1000.0, &[])]);
+        let mut req = closing(request(vec![cash(ImportKind::Deposit, d(11, 20), 1000.0)]), 2500.0, 10.0);
+        req.period_from = d(11, 11);
+        let r = check(s, &req);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert_eq!(statuses(&r), [Status::Add]);
+        assert!(r.summary.contains("\nEsp\u{e8}ces au 30/11 : 2 500,00 \u{20ac} = relev\u{e9} \u{2713}"), "{}", r.summary);
+        save(s, &req).unwrap();
+        assert_eq!(regis(s).imports[0].added.len(), 1);
+        assert_eq!(total_deposits(s), 2500.0);
+    }
+
+    fn monthly_same_amount_deposits_across_two_statements(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        // A point on 30/09, then one on 25/10 with October's 500 paid in.
+        enter(s, vec![correction(d(9, 30), 500.0)]);
+        enter(s, vec![releve(d(10, 25), 1000.0, 500.0, &[])]);
+        let month = |from: NaiveDate, to: NaiveDate, day: NaiveDate, end: f64| {
+            let mut req = closing(request(vec![cash(ImportKind::Deposit, day, 500.0)]), end, 10.0);
+            (req.period_from, req.period_to) = (from, to);
+            req
+        };
+        let october = month(d(10, 1), d(10, 31), d(10, 12), 1000.0);
+        let r = check(s, &october);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert_eq!(statuses(&r), [Status::Correct], "in the point of 25/10");
+        assert_eq!(save(s, &october).unwrap().import_id, None);
+        // November's deposit, 11 days after the point: not the point's.
+        let november = month(d(11, 1), d(11, 30), d(11, 5), 1500.0);
+        let r = check(s, &november);
+        assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?}", r);
+        assert_eq!(statuses(&r), [Status::Add]);
+        save(s, &november).unwrap();
+        assert_eq!(total_deposits(s), 1500.0);
     }
 
     fn deposits_beside_the_one_matching_a_points_contribution_are_not_added(h: &dyn Harness) {
@@ -3853,6 +3907,8 @@ mod store_tests {
         left_out_buy_held_by_a_point_inside_the_period_adds_nothing,
         left_out_buy_after_a_cash_point_in_the_period_moves_only_shares,
         deposits_beside_the_one_matching_a_points_contribution_are_not_added,
+        deposit_after_a_point_is_not_its_contribution,
+        monthly_same_amount_deposits_across_two_statements,
         deposits_making_up_a_points_contribution_are_already_right,
         deposits_not_making_up_a_points_contribution_are_not_imported,
         deposits_in_a_point_the_statement_shows_in_part_are_covered,
