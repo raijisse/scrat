@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
+import { useScope } from "../../ScopeContext";
 import { isTauri } from "../../platform";
 import { getPeer } from "../../utils/peer";
 import { useOffline } from "../../utils/offline";
@@ -36,6 +37,7 @@ const LOCAL_MODEL = [
  */
 export function AgentSettings() {
   const { profiles = [], households = [], accounts = [], currentProfile } = useAppData();
+  const { members } = useScope();
   const offline = useOffline();
   const targets = shareTargets(profiles, households);
   const [tokens, setTokens] = useState<ShareLink[] | null>(null);
@@ -43,7 +45,8 @@ export function AgentSettings() {
   const [target, setTarget] = useState("");
   const [client, setClient] = useState<ClientConfig["id"]>("claude-code");
   const [copied, setCopied] = useState<string | null>(null);
-  const [imports, setImports] = useState<ImportRecord[] | null>(null);
+  const [imports, setImports] = useState<(ImportRecord & { profileId: string })[] | null>(null);
+  const [importsError, setImportsError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,14 +60,21 @@ export function AgentSettings() {
       setError(errorText(e));
     }
   }, []);
+  // Profiles of the current view: each member of a household view, else the open profile.
+  const viewIds = members.length > 0 ? members.map((m) => m.id) : currentProfile ? [currentProfile] : [];
+  const viewKey = viewIds.join("|");
   const loadImports = useCallback(async () => {
     try {
-      const res = await invoke<unknown>("list_imports");
-      setImports(Array.isArray(res) ? (res as ImportRecord[]) : []);
+      const ids = viewKey ? viewKey.split("|") : [];
+      const lists = await Promise.all(ids.map(async (profileId) => {
+        const res = await invoke<unknown>("list_imports", { profileId });
+        return (Array.isArray(res) ? (res as ImportRecord[]) : []).map((r) => ({ ...r, profileId }));
+      }));
+      setImports(lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at)));
     } catch (e) {
-      setError(errorText(e));
+      setImportsError(errorText(e));
     }
-  }, []);
+  }, [viewKey]);
   useEffect(() => { void loadTokens(); void loadImports(); }, [loadTokens, loadImports]);
 
   const run = async (action: () => Promise<void>) => {
@@ -96,10 +106,18 @@ export function AgentSettings() {
     setFresh(null);
     await loadTokens();
   });
-  const undo = (id: string) => run(async () => {
-    await invoke("undo_import", { id });
-    await loadImports();
-  });
+  const undo = async (r: { id: string; profileId: string }) => {
+    setBusy(true);
+    setImportsError(null);
+    try {
+      await invoke("undo_import", { id: r.id, profileId: r.profileId });
+      await loadImports();
+    } catch (e) {
+      setImportsError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const copy = async (key: string, text: string) => {
     try {
@@ -114,6 +132,7 @@ export function AgentSettings() {
   const url = mcpUrl(getApiBase(), serverBase());
   const configs = fresh ? clientConfigs(url, fresh.token) : [];
   const active = configs.find((c) => c.id === client) ?? configs[0];
+  const profileName = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.label ?? id;
 
   return (
@@ -138,6 +157,7 @@ export function AgentSettings() {
         {fresh && active && (
           <div className="set-panel">
             <Tabs
+              className="agent-tabs"
               label="Client"
               value={active.id}
               onChange={setClient}
@@ -199,11 +219,11 @@ export function AgentSettings() {
                   <div className="profiles-line">
                     <span className="share-main">
                       <span className="share-label">{fmtDate(r.created_at, "numerique")} · {accountName(r.account_id)}</span>
-                      <span className="share-meta">{r.source} · {n} opération{n > 1 ? "s" : ""}</span>
+                      <span className="share-meta">{members.length > 1 ? `${profileName(r.profileId)} · ` : ""}{r.source} · {n} opération{n > 1 ? "s" : ""}</span>
                     </span>
                     {!r.undone_at && (
                       <span className="profiles-actions">
-                        <Button variant="ghost" disabled={locked} onClick={() => void undo(r.id)}>Annuler</Button>
+                        <Button variant="ghost" disabled={locked} onClick={() => void undo(r)}>Annuler</Button>
                       </span>
                     )}
                   </div>
@@ -212,6 +232,7 @@ export function AgentSettings() {
             })}
           </ul>
         )}
+        {importsError && <p className="set-error" role="alert">{importsError}</p>}
       </Card>
     </>
   );

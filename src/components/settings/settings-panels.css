@@ -351,3 +351,8 @@ select.set-select {
 .profiles-row.is-undone {
   opacity: 0.5;
 }
+.ui-tabs.agent-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 0 var(--sp-4);
+}

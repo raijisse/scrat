@@ -214,8 +214,8 @@ export interface CommandMap {
   create_share: { label: string; profileId?: string | null; householdId?: string | null; expiresAt?: string | null; kind?: "read" | "agent" };
   list_shares: undefined;
   revoke_share: { id: string };
-  list_imports: undefined;
-  undo_import: { id: string };
+  list_imports: { profileId?: string } | undefined;
+  undo_import: { id: string; profileId?: string };
 }
 
 export type WebCommand = keyof CommandMap;

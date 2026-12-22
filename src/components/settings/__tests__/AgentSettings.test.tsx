@@ -11,6 +11,8 @@ const appData = {
   households: [],
 };
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => appData }));
+let members: { id: string; name: string }[] = [];
+vi.mock("../../../ScopeContext", () => ({ useScope: () => ({ members }) }));
 
 import { AgentSettings } from "../AgentSettings";
 import { ShareSettings } from "../ShareSettings";
@@ -25,6 +27,7 @@ const rec = (id: string, over: Partial<ImportRecord> = {}): ImportRecord => ({
 let shares: ShareLink[] = [];
 let imports: ImportRecord[] = [];
 beforeEach(() => {
+  members = [];
   shares = [];
   imports = [rec("i1"), rec("i2", { undone_at: "2026-12-03T00:00:00Z" })];
   invokeMock.mockReset();
@@ -69,7 +72,7 @@ describe("Réglages › Agent IA", () => {
   it("Annuler calls undo_import then reloads the list", async () => {
     render(<AgentSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("undo_import", { id: "i1" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("undo_import", { id: "i1", profileId: "camille" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Annuler" })).toBeNull());
     expect(invokeMock.mock.calls.filter((c) => c[0] === "list_imports").length).toBeGreaterThanOrEqual(2);
   });
@@ -84,6 +87,49 @@ describe("Réglages › Agent IA", () => {
     render(<AgentSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Annuler d'abord l'import du 30/11/2026.");
+  });
+
+  it("a failed undo is shown in the imports card, not the Brancher card", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_shares") return [];
+      if (cmd === "list_imports") return imports;
+      if (cmd === "undo_import") throw new Error("Refus.");
+      return null;
+    });
+    render(<AgentSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.closest("section")?.getAttribute("aria-labelledby")).toBe("agent-imports-title");
+  });
+
+  it("household view: lists each member's imports, newest first, names the owner, undoes on their profile", async () => {
+    members = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
+    appData.profiles = [{ id: "camille", name: "Camille", color: "#000" }, { id: "sam", name: "Sam", color: "#000" }];
+    const byProfile: Record<string, ImportRecord[]> = {
+      camille: [rec("c1", { created_at: "2026-12-02T10:00:00Z" })],
+      sam: [rec("s1", { created_at: "2026-12-05T10:00:00Z" })],
+    };
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_shares") return [];
+      if (cmd === "list_imports") return byProfile[String(args?.profileId)] ?? [];
+      return null;
+    });
+    render(<AgentSettings />);
+    const rows = await screen.findAllByTestId(/^import-row-/);
+    expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual(["import-row-s1", "import-row-c1"]);
+    expect(rows[0].textContent).toContain("Sam");
+    expect(rows[1].textContent).toContain("Camille");
+    fireEvent.click(rows[0].querySelector("button")!);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("undo_import", { id: "s1", profileId: "sam" }));
+    appData.profiles = [{ id: "camille", name: "Camille", color: "#000" }];
+  });
+
+  it("client tabs wrap instead of overflowing", async () => {
+    render(<AgentSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: /Créer le jeton/ }));
+    const tablist = await screen.findByRole("tablist", { name: "Client" });
+    expect(tablist.className).toContain("agent-tabs");
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
   });
 
   it("ShareSettings does not list an agent token", async () => {

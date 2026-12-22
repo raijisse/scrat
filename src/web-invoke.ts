@@ -185,8 +185,8 @@ export function createWebApiInvoke(
       api.createShare(args.label, args.profileId ?? null, args.householdId ?? null, args.expiresAt ?? null, args.kind),
     list_shares: () => api.listShares(),
     revoke_share: (args) => api.revokeShare(args.id),
-    list_imports: () => api.listImports(_currentProfile),
-    undo_import: (args) => api.undoImport(_currentProfile, args.id),
+    list_imports: (args) => api.listImports(args?.profileId || _currentProfile),
+    undo_import: (args) => api.undoImport(args.profileId || _currentProfile, args.id),
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
