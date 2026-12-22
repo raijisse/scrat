@@ -354,7 +354,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
         let ops = vec![
             Op::Deposit { account_id: "pea".into(), date: today, amount: 25.0, deductible: false },
-            Op::Sell { account_id: "pea".into(), date: today, position_id: "cw8".into(), shares: 2.5, price: 410.0 },
+            Op::Sell { account_id: "pea".into(), date: today, position_id: "cw8".into(), shares: 2.5, price: 410.0, fees: 0.0 },
             Op::PropertyValuation {
                 date: today,
                 estimated_value: 315_000.0,

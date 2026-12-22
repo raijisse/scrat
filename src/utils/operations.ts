@@ -67,6 +67,21 @@ export function sellOp(o: { accountId: string; date: string; positionId: string;
   return { kind: "sell", account_id: o.accountId, date: o.date, position_id: o.positionId, shares: round6(o.shares), price: o.price };
 }
 
+/** Une modification rejoue la demande d'origine : la ligne (nouvelle ou
+ *  détenue), le règlement et les frais restent ceux de l'opération. */
+export function replayEdited(req: Op, next: Op): Op {
+  if (req.kind === "buy" && next.kind === "buy") {
+    return { ...req, date: next.date, shares: next.shares, price: next.price, deposit: req.paid === false ? 0 : next.deposit };
+  }
+  if (req.kind === "dividend" && next.kind === "dividend" && req.reinvest) {
+    return { ...req, date: next.date, amount: next.amount, reinvest: { ...req.reinvest, price: next.reinvest?.price ?? req.reinvest.price } };
+  }
+  if (req.kind === "sell" && next.kind === "sell" && req.fees) {
+    return { ...next, fees: req.fees };
+  }
+  return next;
+}
+
 /** Relevé (« Mettre à jour », Faire le point) : solde constaté, part versée,
  *  lignes recomptées. */
 export function releveOp(o: {

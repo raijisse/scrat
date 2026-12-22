@@ -20,6 +20,7 @@ export function accountEntriesNewestFirst(entries: Entry[], accountId: string): 
 export type OperationKind =
   | "versement"
   | "retrait"
+  | "frais"
   | "achat"
   | "vente"
   | "reglement"
@@ -35,6 +36,7 @@ export type OperationKind =
 export const OPERATION_LABEL: Record<OperationKind, string> = {
   versement: "Versement",
   retrait: "Retrait",
+  frais: "Frais",
   achat: "Achat",
   vente: "Vente",
   reglement: "Règlement d'achat",
@@ -67,7 +69,7 @@ export interface Operation {
 
 // Rang dans une même journée : le versement avant l'achat qu'il finance.
 const DAY_ORDER: Record<OperationKind, number> = {
-  versement: 0, retrait: 1, achat: 2, reglement: 3, vente: 4, produit: 5,
+  versement: 0, retrait: 1, frais: 1.5, achat: 2, reglement: 3, vente: 4, produit: 5,
   dividende: 6, interets: 7, ligne: 8, correction: 9, point: 10, initial: 11, releve: 12,
 };
 
@@ -220,6 +222,8 @@ function operationRow(o: OperationRecord, cashDelta: number, lines: Position[]):
       return { ...base, kind: "versement", amount: r.amount, detail: depositDetail(r.deductible) };
     case "withdrawal":
       return { ...base, kind: "retrait", amount: -r.amount, detail: [] };
+    case "fee":
+      return { ...base, kind: "frais", amount: -r.amount, detail: [] };
     case "interest":
       return { ...base, kind: "interets", amount: r.amount, detail: [] };
     case "dividend":

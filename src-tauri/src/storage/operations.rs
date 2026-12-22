@@ -105,7 +105,17 @@ pub enum Op {
         deductible: bool,
     },
     /// Tout vendre garde la ligne, à 0 part.
-    Sell { account_id: String, date: NaiveDate, position_id: String, shares: f64, price: f64 },
+    Sell {
+        account_id: String,
+        date: NaiveDate,
+        position_id: String,
+        shares: f64,
+        price: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        fees: f64,
+    },
+    /// Frais de compte (tenue, courtage hors ordre) : débit d'espèces, pas un retrait.
+    Fee { account_id: String, date: NaiveDate, amount: f64 },
     /// Parts et PRU d'une ligne, ce jour (et sa classe d'actif).
     PositionFix {
         position_id: String,
@@ -197,6 +207,7 @@ impl Op {
             Op::Releve { .. } => OpKind::Releve,
             Op::Buy { .. } => OpKind::Buy,
             Op::Sell { .. } => OpKind::Sell,
+            Op::Fee { .. } => OpKind::Fee,
             Op::PositionFix { .. } => OpKind::PositionFix,
             Op::PropertyValuation { .. } => OpKind::PropertyValuation,
         }
@@ -212,7 +223,8 @@ impl Op {
             | Op::Correction { account_id, .. }
             | Op::Releve { account_id, .. }
             | Op::Buy { account_id, .. }
-            | Op::Sell { account_id, .. } => Some(account_id),
+            | Op::Sell { account_id, .. }
+            | Op::Fee { account_id, .. } => Some(account_id),
             Op::PositionFix { position_id, .. } => {
                 data.positions.iter().find(|p| &p.id == position_id).map(|p| p.account_id.as_str())
             }
@@ -890,6 +902,10 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             let x = amount_of(*amount)?;
             movement(data, ctx, account_id, *date, -x, -x, false)
         }
+        Op::Fee { account_id, date, amount } => {
+            let x = amount_of(*amount)?;
+            movement(data, ctx, account_id, *date, -x, 0.0, false)
+        }
         Op::Interest { account_id, date, amount } | Op::Dividend { account_id, date, amount, reinvest: None } => {
             let x = amount_of(*amount)?;
             movement(data, ctx, account_id, *date, x, 0.0, false)
@@ -1023,17 +1039,21 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             }
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
         }
-        Op::Sell { account_id, date, position_id, shares, price } => {
+        Op::Sell { account_id, date, position_id, shares, price, fees } => {
             check_date(*date, ctx.today)?;
             account(data, account_id)?;
             let n = positive(*shares, "Parts")?;
             let p = positive(*price, "Cours")?;
+            let fees = round2(non_negative(*fees, "Frais")?);
+            if fees > round2(n * p) {
+                return Err(invalid("Frais supérieurs au produit de la vente"));
+            }
             let (s0, a0) = line_of(data, position_id, account_id)?;
             check_coverage(data, account_id, *date, ctx.today)?;
             let mut effects = vec![change_shares(data, position_id, *date, -n)?];
             effects.push(set_avg(data, position_id, a0, 0.0, s0)?);
             let anchored = last_anchor(data, &ctx.kinds, account_id).is_some_and(|last| *date < last);
-            let proceeds = round2(n * p);
+            let proceeds = round2(n * p - fees);
             if !anchored && proceeds > 0.0 {
                 effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(proceeds))?);
             }
@@ -1717,7 +1737,7 @@ mod tests {
     }
 
     fn sell(date: &str, position: &str, shares: f64, price: f64) -> Op {
-        Op::Sell { account_id: "pea".into(), date: d(date), position_id: position.into(), shares, price }
+        Op::Sell { account_id: "pea".into(), date: d(date), position_id: position.into(), shares, price, fees: 0.0 }
     }
 
     fn valuation(targets: &[(&str, &str)]) -> Op {
@@ -1749,6 +1769,73 @@ mod tests {
         (a - b).abs() < 1e-9
     }
 
+    fn fee(date: &str, amount: f64) -> Op {
+        Op::Fee { account_id: "pea".into(), date: d(date), amount }
+    }
+
+    fn fee_lowers_cash_not_deposits(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = regis(s);
+        let (cash0, td0) = (cash(&before), td(&before));
+        one(s, fee(TODAY, 1.99));
+        let after = regis(s);
+        assert_eq!(cash(&after), round2(cash0 - 1.99));
+        assert_eq!(td(&after).to_bits(), td0.to_bits(), "un frais n'est pas un retrait");
+        assert!(run(s, vec![fee(TODAY, 0.0)]).is_err());
+    }
+
+    fn fee_then_delete_restores_state(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let op = one(s, fee(TODAY, 1.99));
+        assert_ne!(snapshot(s), initial);
+        delete_operation(s, "regis", &op.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn sell_fees_reduce_proceeds_keep_avg(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let cash0 = cash(&regis(s));
+        let sale = Op::Sell {
+            account_id: "pea".into(),
+            date: today(),
+            position_id: "cw8".into(),
+            shares: 5.0,
+            price: 41.20,
+            fees: 1.99,
+        };
+        let initial = snapshot(s);
+        let op = one(s, sale);
+        let data = regis(s);
+        assert_eq!(cash(&data), round2(cash0 + 204.01));
+        assert_eq!(pos(&data, "cw8").avg_cost, 400.0, "PRU inchangé");
+        assert_eq!(pos(&data, "cw8").shares, 5.0);
+        delete_operation(s, "regis", &op.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+        let too_much = Op::Sell {
+            account_id: "pea".into(),
+            date: today(),
+            position_id: "cw8".into(),
+            shares: 1.0,
+            price: 10.0,
+            fees: 10.01,
+        };
+        assert!(run(s, vec![too_much]).is_err());
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn sell_without_fees_field_still_parses(_h: &dyn Harness) {
+        let old = r#"{"kind":"sell","account_id":"pea","date":"2026-11-12","position_id":"cw8","shares":2.0,"price":10.0}"#;
+        let op: Op = serde_json::from_str(old).unwrap();
+        assert!(matches!(op, Op::Sell { fees, .. } if fees == 0.0));
+        assert!(!serde_json::to_string(&op).unwrap().contains("fees"));
+        let fee_json = r#"{"kind":"fee","account_id":"pea","date":"2026-11-12","amount":1.99}"#;
+        assert_eq!(serde_json::from_str::<Op>(fee_json).unwrap(), fee(TODAY, 1.99));
+    }
+
     macro_rules! on_both_backends {
         ($($name:ident),* $(,)?) => {
             mod json_backend {
@@ -1763,6 +1850,10 @@ mod tests {
 
     on_both_backends!(
         each_kind_applies_then_deletes_back_to_the_same_bytes,
+        fee_lowers_cash_not_deposits,
+        fee_then_delete_restores_state,
+        sell_fees_reduce_proceeds_keep_avg,
+        sell_without_fees_field_still_parses,
         backdating_shifts_later_computed_balances_up_to_the_next_statement,
         backdated_trades_respect_the_statement_and_the_shares_history,
         a_full_sale_keeps_the_line_and_undo_out_of_order_stays_coherent,
@@ -2022,6 +2113,10 @@ mod tests {
             case(withdrawal(TODAY, 100.0), |data, op| {
                 assert_eq!(balances_of(data, op), [(-100.0, 400.0)]);
                 assert!(close(td(data), 0.3), "un retrait ne touche pas au versé");
+            }),
+            case(fee(TODAY, 1.99), |data, op| {
+                assert_eq!(balances_of(data, op), [(0.0, 498.01)]);
+                assert!(close(td(data), 0.3), "un frais ne touche pas au versé");
             }),
             case(Op::Interest { account_id: "pea".into(), date: today(), amount: 12.34 }, |data, op| {
                 assert_eq!(balances_of(data, op), [(0.0, 512.34)]);

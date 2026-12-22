@@ -10,7 +10,7 @@ import { cashLabel, hasEuroFund } from "../../utils/cash";
 import { asIsin } from "../../utils/isin";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  applyOps, buyOp, cashOp, coverageStart, deleteCreated, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
+  applyOps, buyOp, cashOp, coverageStart, deleteCreated, fundingOf, inputValue, operationError, reinvestOp, replayEdited, round2, sellOp, settle, updateOp,
   writtenToast,
 } from "../../utils/operations";
 import "./OperationSheet.css";
@@ -271,18 +271,6 @@ export function OperationSheet({
     }
   }
 
-  /** Une modification rejoue la demande d'origine : la ligne (nouvelle ou
-   *  détenue) et le règlement restent ceux de l'opération. */
-  function edited(req: Op, next: Op): Op {
-    if (req.kind === "buy" && next.kind === "buy") {
-      return { ...req, date: next.date, shares: next.shares, price: next.price, deposit: req.paid === false ? 0 : next.deposit };
-    }
-    if (req.kind === "dividend" && next.kind === "dividend" && req.reinvest) {
-      return { ...req, date: next.date, amount: next.amount, reinvest: { ...req.reinvest, price: next.reinvest?.price ?? req.reinvest.price } };
-    }
-    return next;
-  }
-
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (invalid) return;
@@ -292,7 +280,7 @@ export function OperationSheet({
       const op = build();
       const what = `${TAB_LABEL[tab]} du ${fmtDate(op.kind === "position_fix" ? today : op.date)}`;
       if (record) {
-        await updateOp(record.id, edited(record.request, op), { profileId, expectedCash: cashNow });
+        await updateOp(record.id, replayEdited(record.request, op), { profileId, expectedCash: cashNow });
         toast.show(writtenToast(`${what} modifié${AGREE[tab]}`, () => updateOp(record.id, record.request, { profileId }), onDone));
       } else {
         const created = await applyOps([op], { profileId, expectedCash: cashNow });

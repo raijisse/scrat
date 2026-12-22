@@ -170,7 +170,7 @@ export function PositionsCard({
 }
 
 const OP_ICON: Record<OperationKind, GlyphName> = {
-  versement: "in", retrait: "out", achat: "cart", vente: "coin", reglement: "cart", produit: "coin",
+  versement: "in", retrait: "out", frais: "out", achat: "cart", vente: "coin", reglement: "cart", produit: "coin",
   dividende: "coin", interets: "percent", correction: "pencil", ligne: "pencil", point: "point", initial: "spark", releve: "check",
 };
 

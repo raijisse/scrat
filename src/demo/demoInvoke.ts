@@ -651,6 +651,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         movement(op.date);
         effects.push(opEntry(d, id, accountId, op.date, -positive(op.amount, "Montant"), false, { delta: -op.amount }));
         break;
+      case "fee":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -positive(op.amount, "Montant") }));
+        break;
       case "interest":
         movement(op.date);
         effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: positive(op.amount, "Montant") }));
@@ -728,12 +732,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       case "sell": {
         const n = positive(op.shares, "Parts");
         const price = positive(op.price, "Cours");
+        const fees = round2(op.fees ?? 0);
+        if (fees < 0) throw invalid("Frais invalides");
+        if (fees > round2(n * price)) throw invalid("Frais supérieurs au produit de la vente");
         const p = lineOf(d, op.position_id, accountId);
         checkCoverage(d, accountId, op.date);
         effects.push(changeShares(d, p, op.date, -n));
         // Une vente garde le PRU : l'effet le note, comme le serveur (plus-value réalisée).
         effects.push(setAvg(p, p.avg_cost));
-        if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price) }));
+        if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price - fees) }));
         break;
       }
       case "position_fix": {

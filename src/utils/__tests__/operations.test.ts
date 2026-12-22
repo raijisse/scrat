@@ -7,7 +7,7 @@ vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock
 
 import {
   applyOps, buyOp, cashOp, coverageStart, deleteOp, fundingOf, inputValue, lastAnchorDate, localizeOp, operationError,
-  positionFixOp, reinvestOp, releveOp, sellOp, updateOp, valuationOp,
+  positionFixOp, reinvestOp, releveOp, replayEdited, sellOp, updateOp, valuationOp,
 } from "../operations";
 
 beforeEach(() => {
@@ -54,6 +54,13 @@ describe("opérations : un geste = une opération, sans solde calculé au front"
     expect(sellOp({ ...base, positionId: "p1", shares: 1.00000049, price: 120 })).toEqual({
       kind: "sell", account_id: "pea", date: "2026-11-12", position_id: "p1", shares: 1, price: 120,
     });
+  });
+
+  it("modifier une vente enregistrée avec des frais garde les frais", () => {
+    const recorded = { ...sellOp({ ...base, positionId: "p1", shares: 5, price: 41.2 }), fees: 1.99 };
+    const next = sellOp({ ...base, positionId: "p1", shares: 4, price: 42 });
+    expect(replayEdited(recorded, next)).toEqual({ ...next, fees: 1.99 });
+    expect(replayEdited(sellOp({ ...base, positionId: "p1", shares: 5, price: 41.2 }), next)).toEqual(next);
   });
 
   it("relevé : solde, versé, lignes recomptées seulement si fournies", () => {

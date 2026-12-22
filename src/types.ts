@@ -887,6 +887,7 @@ export type OpKind =
   | "releve"
   | "buy"
   | "sell"
+  | "fee"
   | "position_fix"
   | "property_valuation";
 
@@ -923,7 +924,8 @@ export type Op =
       /** Versement préalable déduit (PER). */
       deductible?: boolean;
     }
-  | { kind: "sell"; account_id: string; date: string; position_id: string; shares: number; price: number }
+  | { kind: "sell"; account_id: string; date: string; position_id: string; shares: number; price: number; fees?: number }
+  | { kind: "fee"; account_id: string; date: string; amount: number }
   | { kind: "position_fix"; position_id: string; shares: number; avg_cost: number; asset_class?: AssetClass }
   | { kind: "property_valuation"; date: string; estimated_value: number; crd?: number; targets: ValuationTarget[] };
 

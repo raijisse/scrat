@@ -528,6 +528,7 @@ pub enum OpKind {
     Releve,
     Buy,
     Sell,
+    Fee,
     PositionFix,
     PropertyValuation,
 }
