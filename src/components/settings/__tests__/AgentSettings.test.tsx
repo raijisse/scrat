@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { ImportRecord, ShareLink } from "../../../types";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+const reloadMock = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 const appData = {
   currentProfile: "camille",
   accounts: [{ id: "a1", label: "PEA Boursorama" }],
   profiles: [{ id: "camille", name: "Camille", color: "#000" }],
-  households: [],
+  households: [] as { id: string; label: string }[],
+  reload: reloadMock,
 };
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => appData }));
 let members: { id: string; name: string }[] = [];
@@ -29,6 +31,8 @@ let imports: ImportRecord[] = [];
 beforeEach(() => {
   members = [];
   shares = [];
+  appData.households = [];
+  reloadMock.mockClear();
   imports = [rec("i1"), rec("i2", { undone_at: "2026-12-03T00:00:00Z" })];
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
@@ -37,6 +41,10 @@ beforeEach(() => {
       const c: ShareLink = { ...AGENT, token: "t-new", label: String(args?.label), kind: args?.kind as "agent" };
       shares = [c];
       return c;
+    }
+    if (cmd === "revoke_share") {
+      shares = shares.filter((s) => s.id !== args?.id);
+      return null;
     }
     if (cmd === "list_imports") return imports;
     if (cmd === "undo_import") {
@@ -69,12 +77,58 @@ describe("Réglages › Agent IA", () => {
     expect(rows[0].textContent).toContain("3 opérations");
   });
 
-  it("Annuler calls undo_import then reloads the list", async () => {
+  it("Annuler calls undo_import then reloads the list and the app data", async () => {
     render(<AgentSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("undo_import", { id: "i1", profileId: "camille" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Annuler" })).toBeNull());
     expect(invokeMock.mock.calls.filter((c) => c[0] === "list_imports").length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("lists every agent token, profile or household, each revoking its own id", async () => {
+    appData.households = [{ id: "f", label: "Camille & Sam" }];
+    const HOUSEHOLD: ShareLink = { ...AGENT, id: "ag2", token: "t-2", profile_id: null, household_id: "f", created_at: "2026-12-05T00:00:00Z" };
+    shares = [AGENT, HOUSEHOLD, READ];
+    render(<AgentSettings />);
+    const rows = await screen.findAllByTestId(/^agent-token-/);
+    expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual(["agent-token-ag2", "agent-token-ag"]);
+    expect(rows[0].textContent).toContain("Foyer Camille & Sam");
+    expect(rows[0].textContent).toContain("05/12/2026");
+    expect(rows[1].textContent).toContain("Camille");
+    expect(screen.queryByRole("button", { name: /Créer le jeton/ })).toBeNull();
+    for (const id of ["ag2", "ag"]) {
+      const row = screen.getByTestId(`agent-token-${id}`);
+      fireEvent.click(within(row).getByRole("button", { name: "Révoquer" }));
+      fireEvent.click(within(row).getByRole("button", { name: "Révoquer maintenant" }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("revoke_share", { id }));
+      await waitFor(() => expect(screen.queryByTestId(`agent-token-${id}`)).toBeNull());
+    }
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "revoke_share")).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: /Créer le jeton/ })).toBeTruthy();
+  });
+
+  it("Enter while locked does not submit twice", async () => {
+    let release: () => void = () => {};
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_shares") return shares;
+      if (cmd === "list_imports") return [];
+      if (cmd === "create_share") {
+        await new Promise<void>((r) => { release = r; });
+        const c: ShareLink = { ...AGENT, token: "t-new", kind: args?.kind as "agent" };
+        shares = [c];
+        return c;
+      }
+      return null;
+    });
+    render(<AgentSettings />);
+    const form = (await screen.findByRole("button", { name: /Créer le jeton/ })).closest("form")!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "create_share")).toHaveLength(1);
+    release();
+    expect(await screen.findAllByText(/t-new/)).not.toHaveLength(0);
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "create_share")).toHaveLength(1);
   });
 
   it("shows the refusal message of a failed undo", async () => {

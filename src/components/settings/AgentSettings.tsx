@@ -10,7 +10,7 @@ import { fmtDate } from "../../utils/format";
 import type { ImportRecord, ShareLink } from "../../types";
 import { Button, Card, CardHeader, Field, Tabs } from "../ui";
 import { clientConfigs, mcpUrl, type ClientConfig } from "./agentConfig";
-import { parseTarget, shareTargets } from "./shareModel";
+import { parseTarget, shareTargets, sortShares, targetLabel } from "./shareModel";
 import "./settings-panels.css";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -36,7 +36,7 @@ const LOCAL_MODEL = [
  * n'est visible qu'à sa création, comme un lien de partage.
  */
 export function AgentSettings() {
-  const { profiles = [], households = [], accounts = [], currentProfile } = useAppData();
+  const { profiles = [], households = [], accounts = [], currentProfile, reload } = useAppData();
   const { members } = useScope();
   const offline = useOffline();
   const targets = shareTargets(profiles, households);
@@ -47,7 +47,7 @@ export function AgentSettings() {
   const [copied, setCopied] = useState<string | null>(null);
   const [imports, setImports] = useState<(ImportRecord & { profileId: string })[] | null>(null);
   const [importsError, setImportsError] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const locked = busy || offline;
@@ -105,8 +105,8 @@ export function AgentSettings() {
   });
   const revoke = (id: string) => run(async () => {
     await invoke("revoke_share", { id });
-    setRevoking(false);
-    setFresh(null);
+    setRevoking(null);
+    setFresh((f) => (f?.id === id ? null : f));
     await loadTokens();
   });
   const undo = async (r: { id: string; profileId: string }) => {
@@ -115,6 +115,7 @@ export function AgentSettings() {
     try {
       await invoke("undo_import", { id: r.id, profileId: r.profileId });
       await loadImports();
+      await reload();
     } catch (e) {
       setImportsError(errorText(e));
     } finally {
@@ -131,7 +132,7 @@ export function AgentSettings() {
     }
   };
 
-  const existing = tokens?.[0] ?? null;
+  const list = tokens ? sortShares(tokens) : [];
   const url = mcpUrl(getApiBase(), serverBase());
   const configs = fresh ? clientConfigs(url, fresh.token) : [];
   const active = configs.find((c) => c.id === client) ?? configs[0];
@@ -142,8 +143,8 @@ export function AgentSettings() {
     <>
       <Card aria-labelledby="agent-connect-title">
         <CardHeader title={<span id="agent-connect-title">Agent IA · Brancher</span>} />
-        {!existing && !fresh && (
-          <form className="set-panel" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+        {list.length === 0 && !fresh && (
+          <form className="set-panel" onSubmit={(e) => { e.preventDefault(); if (!locked) void create(); }}>
             <Field label="Accès" htmlFor="agent-target">
               <select id="agent-target" className="ui-input" value={chosen} onChange={(e) => setTarget(e.target.value)}>
                 {targets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -154,8 +155,38 @@ export function AgentSettings() {
             </span>
           </form>
         )}
-        {existing && !fresh && (
-          <p className="set-note">Jeton actif. Révoque-le pour en créer un nouveau.</p>
+        {list.length > 0 && (
+          <ul className="profiles-list">
+            {list.map((s) => (
+              <li key={s.id} className="profiles-row" data-testid={`agent-token-${s.id}`}>
+                <div className="profiles-line">
+                  <span className="share-main">
+                    <span className="share-label">{targetLabel(s, profiles, households)}</span>
+                    <span className="share-meta">créé le {fmtDate(s.created_at, "numerique")}</span>
+                  </span>
+                  <span className="profiles-actions">
+                    <Button
+                      variant="ghost" className="profiles-danger" disabled={locked}
+                      onClick={() => setRevoking(revoking === s.id ? null : s.id)}
+                    >
+                      Révoquer
+                    </Button>
+                  </span>
+                </div>
+                {revoking === s.id && (
+                  <div className="set-panel set-panel--danger">
+                    <span className="set-actions">
+                      <Button variant="danger" disabled={locked} onClick={() => void revoke(s.id)}>Révoquer maintenant</Button>
+                      <Button variant="ghost" onClick={() => setRevoking(null)}>Annuler</Button>
+                    </span>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {list.length > 0 && !fresh && (
+          <p className="set-note">{list.length === 1 ? "Révoque-le" : "Révoque-les"} pour en créer un nouveau.</p>
         )}
         {fresh && active && (
           <div className="set-panel">
@@ -185,23 +216,6 @@ export function AgentSettings() {
               </>
             )}
           </div>
-        )}
-        {(existing || fresh) && (
-          <span className="set-actions">
-            {!revoking && (
-              <Button variant="ghost" className="profiles-danger" disabled={locked} onClick={() => setRevoking(true)}>
-                Révoquer le jeton
-              </Button>
-            )}
-            {revoking && (
-              <>
-                <Button variant="danger" disabled={locked} onClick={() => void revoke((existing ?? fresh)!.id)}>
-                  Révoquer maintenant
-                </Button>
-                <Button variant="ghost" onClick={() => setRevoking(false)}>Annuler</Button>
-              </>
-            )}
-          </span>
         )}
         <p className="set-note">Ordinateur sur Tailscale. claude.ai, ChatGPT web et mobile : pas encore.</p>
         {offline && <p className="set-note">Hors ligne : le jeton ne peut pas être modifié pour l'instant.</p>}
