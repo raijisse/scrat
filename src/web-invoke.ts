@@ -182,9 +182,11 @@ export function createWebApiInvoke(
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),
     create_share: (args) =>
-      api.createShare(args.label, args.profileId ?? null, args.householdId ?? null, args.expiresAt ?? null),
+      api.createShare(args.label, args.profileId ?? null, args.householdId ?? null, args.expiresAt ?? null, args.kind),
     list_shares: () => api.listShares(),
     revoke_share: (args) => api.revokeShare(args.id),
+    list_imports: () => api.listImports(_currentProfile),
+    undo_import: (args) => api.undoImport(_currentProfile, args.id),
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

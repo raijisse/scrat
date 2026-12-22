@@ -4,6 +4,7 @@ import { PageHeader } from "../components/ui";
 import { ProfilesSettings } from "../components/settings/ProfilesSettings";
 import { DataSettings } from "../components/settings/DataSettings";
 import { ShareSettings } from "../components/settings/ShareSettings";
+import { AgentSettings } from "../components/settings/AgentSettings";
 import {
   AboutSettings, AppearanceSettings, BenchmarkSettings, CurrencySettings, FoyerSettings, ServerSettings,
 } from "../components/settings/SettingsSections";
@@ -28,6 +29,7 @@ export function SettingsPage() {
             <ProfilesSettings />
             <FoyerSettings />
             <ShareSettings />
+            <AgentSettings />
             <DataSettings />
           </div>
         )}

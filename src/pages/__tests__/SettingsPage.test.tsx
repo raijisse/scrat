@@ -44,6 +44,13 @@ beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
+/** Texte de la page hors cartes « Agent IA » : leur mode d'emploi cite Tailscale. */
+function textWithoutAgent(): string {
+  const body = document.body.cloneNode(true) as HTMLElement;
+  body.querySelectorAll('[aria-labelledby^="agent-"]').forEach((n) => n.remove());
+  return body.textContent ?? "";
+}
+
 describe("SettingsPage", () => {
   it("sections en cartes : profils, foyer fiscal, partage, données, apparence, comparaison, devise, serveur, aide", () => {
     renderPage();
@@ -141,7 +148,7 @@ describe("SettingsPage", () => {
   it("dans le navigateur, le serveur est le site : on peut s'y déconnecter, sans parler de Mac", () => {
     renderPage();
     expect(screen.getByRole("button", { name: "Se déconnecter" })).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Mac|Tailscale/);
+    expect(textWithoutAgent()).not.toMatch(/Mac|Tailscale/);
   });
 
   it("« Revoir la visite » relance la visite guidée", () => {

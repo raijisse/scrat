@@ -334,3 +334,20 @@ select.set-select {
 .profiles-year-input {
   max-width: 120px;
 }
+.agent-steps {
+  margin: 0 0 4px;
+  padding-left: 20px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.agent-snippet {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: var(--bg-row-hover);
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+.profiles-row.is-undone {
+  opacity: 0.5;
+}

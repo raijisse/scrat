@@ -1,8 +1,12 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, ProjectPin, FinishProjectRequest, WatchItem, PriceAlert, CandleSeries, Subscription, SubscriptionFields, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, ImportRecord, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, ProjectPin, FinishProjectRequest, WatchItem, PriceAlert, CandleSeries, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
 let _apiBase = "";
+
+export function getApiBase(): string {
+  return _apiBase;
+}
 
 /** Configure the API base URL. Web: stays "" (same-origin). iOS thin-client:
  *  set to the Mac server origin (cross-origin, see CORS layer Ph1). */
@@ -701,17 +705,28 @@ export function createShare(
   profileId: string | null,
   householdId: string | null,
   expiresAt: string | null,
+  kind?: "read" | "agent",
 ): Promise<ShareLink> {
   return postJson("/api/shares", {
     label,
     profile_id: profileId,
     household_id: householdId,
     expires_at: expiresAt,
+    ...(kind ? { kind } : {}),
   });
 }
 
 export function listShares(): Promise<ShareLink[]> {
   return get("/api/shares");
+}
+
+export function listImports(profile: string): Promise<ImportRecord[]> {
+  return get(`/api/imports/${encodeURIComponent(profile)}`);
+}
+
+/** Annule un import ; un refus revient en erreur HTTP (message français). */
+export function undoImport(profile: string, id: string): Promise<ImportRecord> {
+  return postJson(`/api/imports/${encodeURIComponent(profile)}/${encodeURIComponent(id)}/undo`, {});
 }
 
 /** Révoque un lien (204 sans corps). */

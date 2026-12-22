@@ -2240,6 +2240,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shares = [...shares, link];
       return clone(link);
     },
+    list_imports: () => [],
+    undo_import: () => {
+      throw conflict("Aucun import à annuler dans la démo.");
+    },
     revoke_share: ({ id }) => {
       shares = shares.filter((s) => s.id !== id);
       return null;

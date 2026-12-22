@@ -14,6 +14,13 @@ import { SettingsPage } from "../SettingsPage";
 
 beforeEach(() => localStorage.clear());
 
+/** Texte de la page hors cartes « Agent IA » : leur mode d'emploi cite Tailscale. */
+function textWithoutAgent(): string {
+  const body = document.body.cloneNode(true) as HTMLElement;
+  body.querySelectorAll('[aria-labelledby^="agent-"]').forEach((n) => n.remove());
+  return body.textContent ?? "";
+}
+
 describe("SettingsPage — section Serveur (app)", () => {
   it("n'affiche PLUS la section Synchronisation", () => {
     render(<MemoryRouter><SettingsPage /></MemoryRouter>);
@@ -26,6 +33,6 @@ describe("SettingsPage — section Serveur (app)", () => {
     expect(screen.getByText("https://scrat.example.org")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Changer de serveur" }));
     expect(screen.getByRole("dialog", { name: /serveur/i })).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/\bMac\b|Tailscale/);
+    expect(textWithoutAgent()).not.toMatch(/\bMac\b|Tailscale/);
   });
 });

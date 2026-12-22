@@ -563,10 +563,13 @@ describe("démo : couverture des commandes", () => {
       import_data: { bundle: {} },
       create_share: { label: "Parents", profileId: "camille" },
       revoke_share: { id: "demo-share-1" },
+      list_imports: undefined,
+      undo_import: { id: "i1" },
     };
     for (const cmd of WEB_COMMANDS) {
       const run = invoke(cmd, ARGS[cmd]);
       if (cmd === "import_data") await expect(run).rejects.toThrow(/démo/i);
+      else if (cmd === "undo_import") await expect(run).rejects.toThrow(/démo/i);
       else await expect(run, cmd).resolves.not.toBeUndefined();
     }
     await expect(invoke("commande_inconnue")).rejects.toThrow(/Unknown/);

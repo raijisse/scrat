@@ -514,6 +514,24 @@ export interface ShareLink {
   expires_at?: string | null;
   profile_id?: string | null;
   household_id?: string | null;
+  /** "read" (lien de partage) ou "agent" (jeton MCP) ; absent = "read". */
+  kind?: "read" | "agent";
+}
+
+/** Un import de relevé par l'agent (journal d'imports). */
+export interface ImportRecord {
+  id: string;
+  account_id: string;
+  source: string;
+  period_from: string;
+  period_to: string;
+  key: string;
+  created_at: string;
+  added: string[];
+  corrected: { operation_id: string }[];
+  confirmed: unknown[];
+  summary: string;
+  undone_at?: string | null;
 }
 
 /** Les mêmes flux qu'un rendement rejoués sur un indice (benchmark.rs). */

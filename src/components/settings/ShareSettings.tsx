@@ -44,7 +44,7 @@ export function ShareSettings() {
   const load = useCallback(async () => {
     try {
       const res = await invoke<unknown>("list_shares");
-      setShares(Array.isArray(res) ? (res as ShareLink[]) : []);
+      setShares(Array.isArray(res) ? (res as ShareLink[]).filter((s) => (s.kind ?? "read") === "read") : []);
     } catch (e) {
       setError(errorText(e));
     }

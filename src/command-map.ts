@@ -211,9 +211,11 @@ export interface CommandMap {
   /** Propriétaire, ou lien de partage avec son périmètre. */
   whoami: undefined;
   /** Exactement une cible : un profil OU un foyer. expiresAt en RFC 3339. */
-  create_share: { label: string; profileId?: string | null; householdId?: string | null; expiresAt?: string | null };
+  create_share: { label: string; profileId?: string | null; householdId?: string | null; expiresAt?: string | null; kind?: "read" | "agent" };
   list_shares: undefined;
   revoke_share: { id: string };
+  list_imports: undefined;
+  undo_import: { id: string };
 }
 
 export type WebCommand = keyof CommandMap;
@@ -311,6 +313,8 @@ export const WEB_COMMANDS = [
   "create_share",
   "list_shares",
   "revoke_share",
+  "list_imports",
+  "undo_import",
 ] as const satisfies readonly WebCommand[];
 
 // Compile-time-only check: every key of CommandMap must appear in
