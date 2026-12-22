@@ -1698,6 +1698,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/isin", get(isin_handler))
         .route("/api/quotes", get(get_quotes_handler))
+        .route("/mcp", post(crate::mcp::handle).get(crate::mcp::method_not_allowed))
         .route("/api/imports/{profile}", get(get_imports))
         .route("/api/imports/{profile}/{id}/undo", post(post_undo_import))
         .route("/api/shares", post(post_shares).get(get_shares))

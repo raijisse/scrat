@@ -12,6 +12,8 @@ pub mod foyer_fiscal;
 pub mod history;
 pub mod isin;
 pub mod loans;
+pub mod mcp;
+pub mod mcp_schema;
 pub mod plans;
 pub mod property_equity;
 pub mod tax;
